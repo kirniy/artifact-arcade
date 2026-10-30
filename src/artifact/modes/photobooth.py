@@ -263,7 +263,13 @@ class PhotoboothMode(BaseMode):
             if os.path.exists(logo_path):
                 img = PILImage.open(logo_path).convert("RGBA")
                 # Resize to 80x80 for 128x128 display
-                img = img.resize((80, 80), PILImage.Resampling.LANCZOS)
+                if self._theme.id == "zarya":
+                    img.thumbnail((80, 80), PILImage.Resampling.LANCZOS)
+                    canvas = PILImage.new("RGBA", (80, 80))
+                    canvas.alpha_composite(img, ((80 - img.width) // 2, (80 - img.height) // 2))
+                    img = canvas
+                else:
+                    img = img.resize((80, 80), PILImage.Resampling.LANCZOS)
                 self._logo_rgba = np.array(img, dtype=np.uint8)
                 logger.info(f"Loaded {self._theme.id} logo: {self._theme.logo_filename}")
 
@@ -875,6 +881,8 @@ class PhotoboothMode(BaseMode):
                 CaricatureStyle.PHOTOBOOTH_JARA_SQUARE,
                 CaricatureStyle.PHOTOBOOTH_JARA,
             )
+        elif ai_style_key == "zarya":
+            return (CaricatureStyle.PHOTOBOOTH_ZARYA_SQUARE, CaricatureStyle.PHOTOBOOTH_ZARYA)
         elif ai_style_key == "step_up":
             return (CaricatureStyle.PHOTOBOOTH_STEP_UP_SQUARE, CaricatureStyle.PHOTOBOOTH_STEP_UP)
         elif ai_style_key == "mean_girls":
@@ -1291,6 +1299,9 @@ class PhotoboothMode(BaseMode):
                     label_bytes = self._stamp_boilingroom_footer(
                         label_bytes, footer_date_str, moscow_time
                     )
+                elif ai_style_key == "zarya":
+                    footer_date_str, moscow_time = get_moscow_party_stamp(self._theme)
+                    label_bytes = self._stamp_white_theme_footer(label_bytes, footer_date_str, moscow_time)
                 elif ai_style_key in {"office_core", "summer_camp", "tropical_thai", "project_x", "bannaya", "night_riders", "twilight", "mean_girls", "step_up"}:
                     footer_date_str, moscow_time = get_moscow_party_stamp(self._theme)
                     label_bytes = self._stamp_white_theme_footer(
@@ -1356,6 +1367,7 @@ class PhotoboothMode(BaseMode):
                     "twilight",
                     "mean_girls",
                     "step_up",
+                    "zarya",
                     "spiderverse",
                     "vse_svoi",
                 }:
@@ -1569,6 +1581,9 @@ class PhotoboothMode(BaseMode):
                 # Pale aqua belongs to the scene/chrome, not small text on white.
                 accent = (28, 51, 92)
                 secondary = (169, 62, 53)
+            elif self._theme.id == "zarya":
+                accent = (32, 57, 49)
+                secondary = (54, 64, 57)
             elif self._theme.id == "step-up":
                 accent = (140, 25, 30)
                 secondary = (50, 50, 50)
@@ -3071,6 +3086,7 @@ PHOTOBOOTH_MENU_REGISTRY: "OrderedDict[str, Optional[str]]" = OrderedDict(
         ("world_cup_final", "world-cup-final"),
         ("world-cup-final", "world-cup-final"),
         ("sunset_palms", "sunset-palms"),
+        ("zarya", "zarya"),
         ("step_up", "step-up"),
         ("step-up", "step-up"),
         ("mean_girls", "mean-girls"),

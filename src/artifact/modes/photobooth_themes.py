@@ -794,6 +794,20 @@ VSE_SVOI_THEME = PhotoboothTheme(
 # =============================================================================
 # THEME REGISTRY
 # =============================================================================
+ZARYA_THEME = PhotoboothTheme(
+    id="zarya", event_name="ZARYA", event_date="",
+    logo_filename="zarya-emblem.png", theme_chrome=(173, 203, 185),
+    theme_red=(73, 93, 83), theme_black=(4, 8, 8),
+    ticker_idle="ZARYA", lcd_prefix="ZARYA", description="СЛАВЯНСКИЙ ХОРРОР",
+    menu_display_name="ZARYA", menu_description="ФОТОБУДКА",
+    menu_color=(173, 203, 185), ticker_color=(173, 203, 185),
+    ticker_compact_static=True, ticker_idle_cycle=("ZARYA", "ФОТО"),
+    party_date_rollover_hour=7, footer_date_mode="weekday_ru", ai_style_key="zarya",
+    reference_image_filenames=("zarya-emblem.png",),
+    required_reference_sha256="7770d65a50d0da83539588959aff9c9c05790ea621e3d4859e8921caebc59d12",
+    idle_video_filename="zarya-fans.mp4", idle_video_required=True,
+)
+
 STEP_UP_THEME = PhotoboothTheme(
     id="step-up", event_name="STEP UP", event_date="",
     logo_filename="step-up-emblem.png",
@@ -919,6 +933,7 @@ PROJECT_X_THEME = PhotoboothTheme(
 
 THEMES = {
     "night-riders": NIGHT_RIDERS_THEME,
+    "zarya": ZARYA_THEME,
     "step-up": STEP_UP_THEME,
     "mean-girls": MEAN_GIRLS_THEME,
     "twilight": TWILIGHT_THEME,

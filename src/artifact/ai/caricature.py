@@ -138,6 +138,8 @@ class CaricatureStyle(Enum):
     PHOTOBOOTH_PROJECT_X_SQUARE = "photobooth_project_x_square"
     PHOTOBOOTH_TROPICAL_THAI = "photobooth_tropical_thai"
     PHOTOBOOTH_TROPICAL_THAI_SQUARE = "photobooth_tropical_thai_square"
+    PHOTOBOOTH_ZARYA = "photobooth_zarya"
+    PHOTOBOOTH_ZARYA_SQUARE = "photobooth_zarya_square"
     PHOTOBOOTH_STEP_UP = "photobooth_step_up"
     PHOTOBOOTH_STEP_UP_SQUARE = "photobooth_step_up_square"
     PHOTOBOOTH_MEAN_GIRLS = "photobooth_mean_girls"
@@ -3758,6 +3760,21 @@ class CaricatureService:
         try:
             import hashlib
             import random
+
+            if style in {CaricatureStyle.PHOTOBOOTH_ZARYA, CaricatureStyle.PHOTOBOOTH_ZARYA_SQUARE}:
+                from artifact.ai.zarya import generate_zarya
+                image_data = await generate_zarya(
+                    self._client, reference_photo, extra_reference_images,
+                    square=style == CaricatureStyle.PHOTOBOOTH_ZARYA_SQUARE,
+                )
+                if not image_data:
+                    return None
+                import io
+                from PIL import Image
+                img = Image.open(io.BytesIO(image_data)).convert("RGB")
+                output = io.BytesIO()
+                img.save(output, format="PNG")
+                return Caricature(output.getvalue(), style, img.width, img.height, "png")
 
             if style in {CaricatureStyle.PHOTOBOOTH_STEP_UP, CaricatureStyle.PHOTOBOOTH_STEP_UP_SQUARE}:
                 from artifact.ai.step_up import generate_step_up
