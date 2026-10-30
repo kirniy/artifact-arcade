@@ -92,6 +92,9 @@ def _prepare_aws_args(args: list[str]) -> list[str]:
             "-H",
             "env",
             "HOME=/home/kirniy",
+            *([f"NO_PROXY={urlparse(SELECTEL_ENDPOINT).hostname}",
+               f"no_proxy={urlparse(SELECTEL_ENDPOINT).hostname}"]
+              if SELECTEL_ENDPOINT in args else []),
             *args,
         ]
 
