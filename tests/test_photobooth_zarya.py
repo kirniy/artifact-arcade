@@ -36,4 +36,5 @@ def test_zarya_prompt_and_photo_reach_client():
     assert asyncio.run(service.generate_caricature(b'guest', style=CaricatureStyle.PHOTOBOOTH_ZARYA, extra_reference_images=refs))
     assert client.kw['reference_photo'] == b'guest' and client.kw['extra_reference_images'] == refs
     assert 'Render the exact ZARYA emblem from image 2 once' in client.kw['prompt']
-    assert 'exactly the number of posed foreground people' in client.kw['prompt'] and client.kw['aspect_ratio'] == '9:16'
+    assert 'Preserve the exact original clothing' in client.kw['prompt']
+    assert 'do not replace, beautify' in client.kw['prompt'].lower() and client.kw['aspect_ratio'] == '9:16'
