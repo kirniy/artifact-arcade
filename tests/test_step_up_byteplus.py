@@ -25,19 +25,21 @@ def test_theme_routing_references_and_idle(monkeypatch):
 
 @pytest.mark.parametrize('status',[200,402,429,500])
 def test_byteplus_only_route_no_google_or_paid_retry(monkeypatch,status):
-    import aiohttp
+    import requests
     raw=io.BytesIO();Image.new('RGB',(20,30),'white').save(raw,'PNG');png=raw.getvalue();calls=[]
     class Response:
-        async def __aenter__(self):return self
-        async def __aexit__(self,*args):pass
-        async def json(self):return {'data':[{'b64_json':base64.b64encode(png).decode()}]}
-    Response.status=status
+        status_code=status
+        def __enter__(self):return self
+        def __exit__(self,*args):pass
+        def json(self):return {'data':[{'url':'https://example.com/image.png'}]}
+        def raise_for_status(self):pass
+        def iter_content(self, size):yield png
     class Session:
-        def __init__(self,**kw):pass
-        async def __aenter__(self):return self
-        async def __aexit__(self,*args):pass
+        def __enter__(self):return self
+        def __exit__(self,*args):pass
         def post(self,url,**kw):calls.append((url,kw));return Response()
-    monkeypatch.setattr(aiohttp,'ClientSession',Session)
+        def get(self,url,**kw):return Response()
+    monkeypatch.setattr(requests,'Session',Session)
     monkeypatch.setenv('BYTEPLUS_MODELARK_API_KEY','test-only')
     client=object.__new__(GeminiClient);client._image_generation_provider='byteplus'
     assert client.is_available
@@ -46,7 +48,7 @@ def test_byteplus_only_route_no_google_or_paid_retry(monkeypatch,status):
     assert len(calls)==1
     assert calls[0][0]=='https://ark.ap-southeast.bytepluses.com/api/v3/images/generations'
     payload=calls[0][1]['json'];assert payload['model']=='dola-seedream-5-0-flash-260915'
-    assert payload['size']=='864x1536' and len(payload['image'])==2
+    assert payload['size']=='864x1536' and len(payload['image'])==2 and payload['response_format']=='url'
 
 
 def test_activation_preserves_quest_camera_and_private_rollback(tmp_path):

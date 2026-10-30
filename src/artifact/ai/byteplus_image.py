@@ -3,8 +3,10 @@ import base64
 import io
 import logging
 import os
+import asyncio
+from urllib.parse import urlsplit
 
-import aiohttp
+import requests
 from PIL import Image, ImageOps
 
 logger=logging.getLogger(__name__)
@@ -31,7 +33,7 @@ async def generate_image(prompt, reference_photo=None, photo_mime_type='image/jp
         logger.error('Unsupported BytePlus image aspect ratio')
         return None
     payload={'model':MODEL,'prompt':prompt,'size':sizes[aspect_ratio],
-             'output_format':'png','response_format':'b64_json','watermark':False}
+             'output_format':'png','response_format':'url','watermark':False}
     if refs:
         payload['image']=[]
         for index,(raw,mime) in enumerate(refs):
@@ -43,24 +45,47 @@ async def generate_image(prompt, reference_photo=None, photo_mime_type='image/jp
                 image.thumbnail((limit,limit),Image.Resampling.LANCZOS)
                 encoded=io.BytesIO();image.save(encoded,format='JPEG',quality=92)
             payload['image'].append('data:image/jpeg;base64,'+base64.b64encode(encoded.getvalue()).decode('ascii'))
+    def fetch():
+        with requests.Session() as session:
+            session.trust_env = False
+            # A generation is submitted once. A failed response may still be billable.
+            response = session.post(ENDPOINT, headers={'Authorization':'Bearer '+key},
+                                    json=payload, timeout=(10,75))
+            if response.status_code != 200:
+                logger.error('BytePlus image HTTP %s; no automatic retry/fallback',response.status_code)
+                return None
+            items=response.json().get('data',[])
+            if len(items)!=1 or not isinstance(items[0].get('url'),str):
+                logger.error('BytePlus did not return one image URL; no regeneration')
+                return None
+            url=items[0]['url']; parsed=urlsplit(url)
+            if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password:
+                logger.error('BytePlus returned an invalid image URL')
+                return None
+            for attempt in range(3):
+                try:
+                    # GET retries retrieve the same output; no new generation.
+                    with session.get(url, timeout=(10,25), stream=True) as result:
+                        result.raise_for_status()
+                        parts=[]; length=0
+                        for chunk in result.iter_content(65536):
+                            length += len(chunk)
+                            if length > 25*1024*1024:
+                                raise ValueError('Generated image too large')
+                            parts.append(chunk)
+                        raw=b''.join(parts)
+                    with Image.open(io.BytesIO(raw)) as image:
+                        image.verify()
+                    return raw
+                except requests.RequestException as exc:
+                    logger.warning('BytePlus image download failed (%s), attempt %s/3',type(exc).__name__,attempt+1)
+                    if attempt == 2:
+                        return None
+                    import time
+                    time.sleep(0.5 * (attempt + 1))
     try:
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=75)) as session:
-            async with session.post(ENDPOINT,headers={'Authorization':'Bearer '+key},json=payload) as response:
-                if response.status!=200:
-                    logger.error('BytePlus image HTTP %s; no automatic retry/fallback',response.status)
-                    return None
-                data=await response.json()
-        items=data.get('data',[])
-        if len(items)!=1 or not items[0].get('b64_json'):
-            logger.error('BytePlus did not return one inline image; no regeneration')
-            return None
-        raw=base64.b64decode(items[0]['b64_json'],validate=True)
-        if len(raw)>25*1024*1024:
-            raise ValueError('Generated image too large')
-        with Image.open(io.BytesIO(raw)) as image:
-            image.verify()
-        return raw
+        return await asyncio.to_thread(fetch)
     except Exception as exc:
-        # Avoid logging request bodies, inline guest photos, credentials or URLs.
+        # Do not log request bodies, image data, credentials or signed URLs.
         logger.error('BytePlus image failed (%s); no retry/fallback',type(exc).__name__)
         return None
