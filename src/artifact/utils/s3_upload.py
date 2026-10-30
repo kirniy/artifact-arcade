@@ -212,7 +212,9 @@ def _upload_local_path_to_s3_direct(
 
     try:
         with AWS_COMMAND_LOCK:
-            response = requests.put(url, data=payload, headers=headers, timeout=S3_MAIN_UPLOAD_TIMEOUT)
+            with requests.Session() as session:
+                session.trust_env = False
+                response = session.put(url, data=payload, headers=headers, timeout=S3_MAIN_UPLOAD_TIMEOUT)
         if 200 <= response.status_code < 300:
             return subprocess.CompletedProcess([], 0, response.content, b"")
         return subprocess.CompletedProcess(
@@ -293,7 +295,9 @@ def _signed_s3_get(params: dict[str, str], timeout: int) -> subprocess.Completed
 
     try:
         with AWS_COMMAND_LOCK:
-            response = requests.get(url, headers=headers, timeout=timeout)
+            with requests.Session() as session:
+                session.trust_env = False
+                response = session.get(url, headers=headers, timeout=timeout)
         if 200 <= response.status_code < 300:
             return subprocess.CompletedProcess([], 0, response.content, b"")
         return subprocess.CompletedProcess(
@@ -670,7 +674,13 @@ def _run_aws_command(
     for attempt in range(1, retries + 1):
         try:
             with AWS_COMMAND_LOCK:
-                return subprocess.run(_prepare_aws_args(args), capture_output=True, timeout=timeout)
+                command_env = os.environ.copy()
+                # Selectel is reachable directly; a stale system proxy blocks uploads.
+                if SELECTEL_ENDPOINT in args:
+                    host = urlparse(SELECTEL_ENDPOINT).hostname
+                    for name in ("NO_PROXY", "no_proxy"):
+                        command_env[name] = ",".join(filter(None, [command_env.get(name, ""), host]))
+                return subprocess.run(_prepare_aws_args(args), capture_output=True, timeout=timeout, env=command_env)
         except subprocess.TimeoutExpired as exc:
             last_error = exc
             logger.warning(

@@ -151,3 +151,17 @@ with upload._upload_job_lock("photobooth", "same.png", blocking=False) as acquir
     assert child.stdout.strip().endswith("True")
     with upload._upload_job_lock("photobooth", "same.png", blocking=False) as acquired:
         assert acquired
+
+
+def test_selectel_cli_bypasses_stale_proxy(monkeypatch):
+    captured = {}
+    monkeypatch.setenv('HTTPS_PROXY', 'http://bad-proxy.invalid:1234')
+    monkeypatch.setenv('NO_PROXY', 'localhost')
+    monkeypatch.setattr(upload, '_prepare_aws_args', lambda args: args)
+    def run(args, **kwargs):
+        captured.update(kwargs['env'])
+        return subprocess.CompletedProcess(args, 0, b'', b'')
+    monkeypatch.setattr(upload.subprocess, 'run', run)
+    upload._run_aws_command(['aws', '--endpoint-url', upload.SELECTEL_ENDPOINT], timeout=1)
+    assert 's3.ru-7.storage.selcloud.ru' in captured['NO_PROXY'].split(',')
+    assert 'localhost' in captured['NO_PROXY'].split(',')
