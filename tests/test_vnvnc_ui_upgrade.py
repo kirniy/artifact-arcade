@@ -148,3 +148,17 @@ def test_mean_girls_cutoff_schedule_switches_to_vse_svoi_saturday_7am_msk(monkey
     assert scheduled_theme(datetime(2026, 11, 28, 7, 0, 0, tzinfo=msk)) == "vse-svoi"
     assert scheduled_theme(datetime(2026, 11, 28, 4, 0, 0, tzinfo=timezone.utc)) == "vse-svoi"
     assert scheduled_theme(datetime(2026, 11, 28, 23, 0, 0, tzinfo=msk)) == "vse-svoi"
+
+
+def test_luxury_local_guest_portraits_for_mean_girls_and_vse_svoi():
+    import io
+    from PIL import Image
+    from artifact.utils.local_guest_portrait import render_guest_portrait
+
+    raw = io.BytesIO()
+    Image.new("RGB", (800, 600), (160, 40, 120)).save(raw, format="JPEG")
+    for theme_id in ("mean-girls", "vse-svoi"):
+        out = render_guest_portrait(raw.getvalue(), theme_id=theme_id)
+        img = Image.open(io.BytesIO(out))
+        assert img.size == (768, 1376), theme_id
+        assert img.mode == "RGB"
