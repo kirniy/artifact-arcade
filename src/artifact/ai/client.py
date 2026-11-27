@@ -694,6 +694,10 @@ class GeminiClient:
         Returns:
             Image bytes (PNG) or None on error
         """
+        if self._image_generation_provider == "acp_bridge":
+            from artifact.ai.acp_bridge_image import generate_image
+            return await generate_image(prompt, reference_photo, photo_mime_type,
+                                        aspect_ratio, image_size, style, extra_reference_images)
         if self._image_generation_provider == "byteplus":
             from artifact.ai.byteplus_image import generate_image
             return await generate_image(prompt, reference_photo, photo_mime_type,
@@ -999,6 +1003,9 @@ class GeminiClient:
     @property
     def is_available(self) -> bool:
         """Check if AI features are available."""
+        if getattr(self, "_image_generation_provider", None) == "acp_bridge":
+            from artifact.ai.acp_bridge_image import is_configured
+            return is_configured()
         if getattr(self, "_image_generation_provider", None) == "byteplus":
             return bool(os.getenv("BYTEPLUS_MODELARK_API_KEY", "").strip())
         if self.config.provider == "vertex":
@@ -1008,6 +1015,9 @@ class GeminiClient:
     @property
     def image_generation_model(self) -> str:
         """Return the active image generation model."""
+        if self._image_generation_provider == "acp_bridge":
+            from artifact.ai.acp_bridge_image import active_model
+            return active_model()
         if self._image_generation_provider == "byteplus":
             from artifact.ai.byteplus_image import MODEL
             return MODEL

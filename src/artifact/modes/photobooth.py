@@ -1354,10 +1354,16 @@ class PhotoboothMode(BaseMode):
                 return (display_bytes, label_bytes)
             else:
                 logger.error("AI image generation failed")
+                if os.getenv("PHOTOBOOTH_LOCAL_PORTRAIT_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}:
+                    logger.warning("Falling back to local framed guest portrait")
+                    return await self._generate_local_guest_portrait()
                 return None
 
         except Exception as e:
             logger.error(f"AI photo booth generation failed: {e}")
+            if os.getenv("PHOTOBOOTH_LOCAL_PORTRAIT_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}:
+                logger.warning("Falling back to local framed guest portrait after AI exception")
+                return await self._generate_local_guest_portrait()
             return None
 
     def _crop_to_square(self, image_bytes: bytes) -> bytes:
