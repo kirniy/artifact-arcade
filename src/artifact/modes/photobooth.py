@@ -39,6 +39,21 @@ from artifact.graphics.text_utils import (
     draw_text,
     render_idle_style_ticker_text,
 )
+from artifact.graphics.vnvnc_ui import (
+    VNVNC_CRIMSON,
+    draw_chasing_border,
+    draw_corner_brackets,
+    draw_down_chevron,
+    draw_neon_plasma_bg,
+    draw_outlined_centered_text,
+    draw_radial_ring,
+    draw_scrim_band,
+    draw_shimmer_progress_bar,
+    draw_vnvnc_classic_logo,
+    lerp_color,
+    render_crisp_qr_matrix,
+    scale_color,
+)
 from artifact.utils.camera_service import camera_service
 from artifact.telegram.events import append_bot_event
 
@@ -2824,52 +2839,114 @@ class PhotoboothMode(BaseMode):
             self._render_ready(buffer)
 
     def _render_countdown(self, buffer: NDArray[np.uint8]) -> None:
-        """Render countdown number with theme colors."""
-        # Keep the live preview visible while tinting all four frame edges with
-        # the active theme instead of the old hard-coded red channel.
-        frame_tint = np.asarray(self.THEME_CHROME, dtype=np.uint16) // 3
-        for edge in (buffer[:4, :, :], buffer[-4:, :, :], buffer[:, :4, :], buffer[:, -4:, :]):
-            edge[:] = np.minimum(edge.astype(np.uint16) + frame_tint, 255).astype(np.uint8)
+        """Render kinetic countdown with radial shutter ring and high-contrast number."""
+        import math
 
-        # Big countdown number in chrome with black outline for visibility
+        # countdown_timer starts at 1.0 and counts down in seconds (1.0 -> 0.0).
+        frac_left = max(0.0, min(1.0, float(self._state.countdown_timer)))
+        if frac_left <= 0.0:
+            frac_left = 1.0
+
+        # Subtle dark vignette on top/bottom so HUD elements always pop over club lighting
+        draw_scrim_band(buffer, 0, 14, bg_color=self.THEME_BLACK, alpha=0.45)
+        draw_scrim_band(
+            buffer,
+            106,
+            128,
+            bg_color=self.THEME_BLACK,
+            alpha=0.72,
+            top_line_color=self.THEME_CHROME,
+        )
+
+        # Closing shutter brackets that tighten as countdown advances (3 -> 2 -> 1)
+        step_done = max(0, self.COUNTDOWN_SECONDS - self._state.countdown)
+        inset = 3 + step_done * 3 + int((1.0 - frac_left) * 3)
+        draw_corner_brackets(
+            buffer,
+            inset,
+            inset,
+            128 - inset,
+            104 - inset // 2,
+            length=14,
+            thickness=2,
+            color=self.THEME_CHROME,
+            tip_color=(255, 255, 255),
+        )
+
+        # Circular radial progress ring around the countdown digit
+        draw_radial_ring(
+            buffer,
+            cx=64,
+            cy=54,
+            radius=37,
+            thickness=4,
+            progress=frac_left,
+            color=self.THEME_CHROME,
+            bg_color=scale_color(self.THEME_CHROME, 0.22),
+            spark=True,
+        )
+
+        # Punchy pop-in vertical bounce on each new second
+        pop_offset = int(round(math.sin(frac_left * math.pi) * -3))
         num_str = str(self._state.countdown)
-        for ox in [-2, -1, 0, 1, 2]:
-            for oy in [-2, -1, 0, 1, 2]:
-                if ox != 0 or oy != 0:
-                    draw_centered_text(buffer, num_str, 40 + oy, self.THEME_BLACK, scale=5)
-        draw_centered_text(buffer, num_str, 40, self.THEME_CHROME, scale=5)
+        draw_outlined_centered_text(
+            buffer,
+            num_str,
+            34 + pop_offset,
+            (255, 255, 255) if self._state.countdown == 1 else self.THEME_CHROME,
+            scale=5,
+            outline_color=(0, 0, 0),
+            outline_px=2,
+            glow_color=self.THEME_CHROME,
+        )
+
+        # Big readable cue at bottom (ticker is optional/broken)
+        cue = "УЛЫБНИСЬ!" if self._state.countdown == 1 else "СМОТРИ!"
+        cue_col = (255, 255, 255) if self._state.countdown == 1 else self.THEME_CHROME
+        draw_outlined_centered_text(buffer, cue, 111, cue_col, scale=2, outline_px=1)
 
     def _render_camera_selector(self, buffer: NDArray[np.uint8]) -> None:
         """Render live camera selector over the currently selected preview."""
         selected_hdmi = self._state.selected_camera_id == "hdmi"
         label = self.CAMERA_2_LABEL if selected_hdmi else self.CAMERA_1_LABEL
         accent = self.THEME_CHROME if not selected_hdmi else self.THEME_RED
-        dim = (120, 120, 120)
+        dim = (110, 110, 120)
 
-        draw_rect(buffer, 3, 3, 122, 14, (0, 0, 0))
-        draw_centered_text(buffer, label, 6, (255, 255, 255), scale=1)
+        draw_scrim_band(buffer, 0, 18, bg_color=self.THEME_BLACK, alpha=0.80, bottom_line_color=accent)
+        draw_centered_text(buffer, label, 5, (255, 255, 255), scale=1)
 
-        draw_rect(buffer, 0, 92, 128, 36, (0, 0, 0))
-        draw_text(buffer, "1", 12, 105, self.THEME_CHROME if not selected_hdmi else dim, scale=2)
-        draw_text(buffer, "2", 104, 105, self.THEME_RED if selected_hdmi else dim, scale=2)
-        draw_centered_text(buffer, "ЖМИ", 96, (255, 255, 255), scale=1)
-        draw_centered_text(buffer, "ВЫБРАТЬ", 116, accent, scale=1)
+        draw_corner_brackets(buffer, 4, 22, 124, 88, length=10, thickness=2, color=accent)
+
+        draw_scrim_band(buffer, 90, 128, bg_color=self.THEME_BLACK, alpha=0.84, top_line_color=accent)
+        draw_text(buffer, "1", 10, 102, self.THEME_CHROME if not selected_hdmi else dim, scale=2)
+        draw_text(buffer, "2", 106, 102, self.THEME_RED if selected_hdmi else dim, scale=2)
+        draw_outlined_centered_text(buffer, "ЖМИ", 97, (255, 255, 255), scale=2, outline_px=1)
+        draw_centered_text(buffer, "1 / 2 КАМЕРА", 117, accent, scale=1)
 
         if selected_hdmi and not hdmi_capture_service.has_signal():
-            draw_rect(buffer, 10, 38, 108, 28, (0, 0, 0))
-            draw_centered_text(buffer, "НЕТ HDMI", 43, (255, 28, 0), scale=1)
-            draw_centered_text(buffer, "ЖМИ 1", 55, (255, 224, 23), scale=1)
+            draw_rect(buffer, 8, 38, 112, 32, (0, 0, 0))
+            draw_rect(buffer, 8, 38, 112, 32, (255, 40, 40), filled=False, thickness=2)
+            draw_centered_text(buffer, "НЕТ HDMI", 44, (255, 60, 60), scale=1)
+            draw_centered_text(buffer, "ЖМИ 1", 56, (255, 224, 40), scale=1)
         elif (
             selected_hdmi
             and hdmi_capture_service.wall_is_owner()
             and not hdmi_capture_service.has_fresh_shared_frame()
         ):
-            draw_rect(buffer, 13, 45, 102, 20, (0, 0, 0))
-            draw_centered_text(buffer, "ЖДУ HDMI", 51, (255, 224, 23), scale=1)
+            draw_rect(buffer, 10, 44, 108, 22, (0, 0, 0))
+            draw_rect(buffer, 10, 44, 108, 22, (255, 224, 40), filled=False, thickness=1)
+            draw_centered_text(buffer, "ЖДУ HDMI", 51, (255, 224, 40), scale=1)
 
     def _render_waiting_screen(self, buffer: NDArray[np.uint8]) -> None:
-        """Render a full-screen waiting state with stable high-contrast text."""
-        time_ms = int(self._time_in_phase)
+        """Render an animated VNVNC Classic neon waiting screen with huge readable copy."""
+        import math
+
+        time_ms = float(self._time_in_phase)
+        t = time_ms / 1000.0
+        primary = self.THEME_CHROME
+        secondary = self.THEME_RED
+        bg_dark = self.THEME_BLACK
+
         if self._state.waiting_finish_timer > 0:
             finish_progress = 1.0 - (
                 self._state.waiting_finish_timer / self.WAITING_FINISH_SPIN_SECONDS
@@ -2880,139 +2957,260 @@ class PhotoboothMode(BaseMode):
             )
             countdown_progress = min(1.0, 1.0 - (seconds_left / self.WAITING_COUNTDOWN_SECONDS))
         else:
-            elapsed_seconds = max(0, time_ms // 1000)
+            elapsed_seconds = max(0, int(time_ms) // 1000)
             seconds_left = max(0, self.WAITING_COUNTDOWN_SECONDS - elapsed_seconds)
             countdown_progress = min(1.0, elapsed_seconds / self.WAITING_COUNTDOWN_SECONDS)
+
+        # 1. Animated neon nightclub plasma + synthwave grid + floating bokeh
+        draw_neon_plasma_bg(
+            buffer,
+            time_ms=time_ms,
+            primary=primary,
+            secondary=secondary,
+            bg_dark=bg_dark,
+            intensity=0.52,
+            show_grid=True,
+        )
+
+        # 2. Synchronized dual chasing light-runners around the 128x128 perimeter
+        draw_chasing_border(buffer, time_ms, primary=primary, secondary=(255, 255, 255), thickness=2)
+
+        # Celebratory finish flash right before showing the completed photo
+        if self._state.waiting_finish_timer > 0:
+            draw_vnvnc_classic_logo(
+                buffer,
+                cx=64,
+                cy=44,
+                size=52,
+                time_ms=time_ms,
+                glow_color=primary,
+                sweep=True,
+                pulse_border=True,
+            )
+            draw_outlined_centered_text(
+                buffer,
+                "ГОТОВО!",
+                84,
+                (255, 255, 255),
+                scale=2,
+                outline_px=2,
+                glow_color=primary,
+            )
+            draw_shimmer_progress_bar(buffer, 12, 110, 104, 9, 1.0, primary, time_ms=time_ms)
+            return
+
+        # 3. Hero VNVNC Classic square logo with crimson border pulse + holographic letter sheen
+        logo_bob = int(round(math.sin(t * 2.6) * 1.5))
+        draw_vnvnc_classic_logo(
+            buffer,
+            cx=64,
+            cy=33 + logo_bob,
+            size=44,
+            time_ms=time_ms,
+            glow_color=primary,
+            sweep=True,
+            pulse_border=True,
+        )
+
+        # 4. Big readable rotating 1-2 word Russian status (zero unreadable scale=1 walls!)
+        short_copy = ("ЖДИ ФОТО", "НЕ УХОДИ", "МАГИЯ...", "ПОЧТИ!")
+        status_text = short_copy[int(time_ms // 2800) % len(short_copy)]
+        status_pulse = 0.85 + 0.15 * math.sin(t * 4.5)
+        status_col = lerp_color(primary, (255, 255, 255), status_pulse)
+        draw_outlined_centered_text(
+            buffer,
+            status_text,
+            63,
+            status_col,
+            scale=2,
+            outline_color=(0, 0, 0),
+            outline_px=2,
+            glow_color=primary,
+        )
+
+        # 5. Crisp countdown timer flanked by animated mini equalizer bars
         countdown_text = f"{seconds_left // 60}:{seconds_left % 60:02d}"
-        message_index = (time_ms // 3500) % len(self.WAITING_COPY)
-        main_text, second_text = self.WAITING_COPY[message_index]
+        draw_outlined_centered_text(
+            buffer,
+            countdown_text,
+            85,
+            (255, 255, 255),
+            scale=2,
+            outline_color=(0, 0, 0),
+            outline_px=1,
+            glow_color=VNVNC_CRIMSON,
+        )
+        for side in (-1, 1):
+            for bar_idx in range(3):
+                bh = 4 + int(5 * (0.5 + 0.5 * math.sin(t * 7.0 + bar_idx * 1.3 + side)))
+                bx = (14 + bar_idx * 5) if side < 0 else (111 - bar_idx * 5)
+                by = 98 - bh
+                bar_col = primary if bar_idx != 1 else (255, 255, 255)
+                draw_rect(buffer, bx, by, 3, bh, bar_col)
 
-        fill(buffer, self.WAITING_BG)
-        draw_rect(buffer, 0, 0, 128, 2, self.WAITING_ACCENT)
-        draw_rect(buffer, 0, 126, 128, 2, self.WAITING_ACCENT)
-        draw_rect(buffer, 0, 0, 2, 128, self.WAITING_ACCENT)
-        draw_rect(buffer, 126, 0, 2, 128, self.WAITING_ACCENT)
-
-        draw_centered_text(buffer, main_text, 10, self.WAITING_TEXT, scale=2)
-        draw_centered_text(buffer, countdown_text, 34, self.WAITING_TEXT, scale=4)
-        draw_centered_text(buffer, "ДО ПЕЧАТИ", 68, self.WAITING_TEXT, scale=1)
-        draw_centered_text(buffer, second_text, 81, self.WAITING_ACCENT, scale=1)
-        draw_centered_text(buffer, "НЕ НАЖИМАЙ КНОПКИ", 93, self.WAITING_TEXT, scale=1)
-        draw_centered_text(buffer, "ОСТАВАЙСЯ РЯДОМ", 104, self.WAITING_TEXT, scale=1)
-
-        bar_x = 10
-        bar_y = 113
-        bar_w = 108
-        bar_h = 7
-        fill_w = max(4, int(bar_w * countdown_progress))
-        draw_rect(buffer, bar_x, bar_y, bar_w, bar_h, self.WAITING_DIM)
-        draw_rect(buffer, bar_x, bar_y, fill_w, bar_h, self.WAITING_ACCENT)
+        # 6. Sleek chunky neon shimmer progress bar
+        visual_progress = max(0.08, countdown_progress)
+        draw_shimmer_progress_bar(
+            buffer,
+            x=12,
+            y=109,
+            w=104,
+            h=9,
+            progress=visual_progress,
+            color=primary,
+            bg_color=(24, 14, 28),
+            time_ms=time_ms,
+        )
 
     def _render_generating(self, buffer: NDArray[np.uint8]) -> None:
         """Render the full-screen waiting state while AI is generating."""
         self._render_waiting_screen(buffer)
 
     def _render_ready(self, buffer: NDArray[np.uint8]) -> None:
-        """Render ready state."""
-        # Always show camera preview with small logo overlay
-        if self._logo_rgba is not None:
-            try:
-                small = PILImage.fromarray(self._logo_rgba).resize(
-                    (32, 32), PILImage.Resampling.LANCZOS
-                )
-                small_arr = np.array(small, dtype=np.uint8)
-                alpha = small_arr[:, :, 3:4].astype(np.float32) / 255.0
-                rgb = small_arr[:, :, :3].astype(np.float32)
-                y1, x1 = 2, 128 - 34
-                bg = buffer[y1 : y1 + 32, x1 : x1 + 32].astype(np.float32)
-                buffer[y1 : y1 + 32, x1 : x1 + 32] = (rgb * alpha + bg * (1.0 - alpha)).astype(
-                    np.uint8
-                )
-            except Exception:
-                pass
+        """Render pro arcade viewfinder ready state over live camera preview."""
+        import math
 
-        # Semi-transparent overlay for text
-        ready_band = buffer[-24:, :, :]
-        ready_band[:] = (ready_band.astype(np.float32) * 0.35).astype(np.uint8)
-        ready_tint = np.asarray(self.THEME_BLACK, dtype=np.uint16) // 2
-        ready_band[:] = np.minimum(ready_band.astype(np.uint16) + ready_tint, 255).astype(np.uint8)
-        draw_rect(buffer, 0, 126, 128, 2, self.THEME_CHROME)
+        t_ms = float(self._time_in_phase)
+        t = t_ms / 1000.0
+        primary = self.THEME_CHROME
 
-        # Instruction text
-        draw_centered_text(buffer, "ЖМИ", 115, self.THEME_CHROME, scale=1)
+        # Viewfinder corner brackets framing the live camera feed
+        draw_corner_brackets(buffer, 3, 3, 125, 93, length=12, thickness=2, color=primary)
+
+        # Blinking REC indicator in top-left
+        rec_on = (int(t * 2.2) % 2) == 0
+        draw_rect(buffer, 7, 7, 30, 11, (0, 0, 0))
+        if rec_on:
+            draw_rect(buffer, 10, 10, 5, 5, VNVNC_CRIMSON)
+        draw_text(buffer, "REC", 18, 9, (255, 255, 255) if rec_on else (160, 160, 170), scale=1)
+
+        # Compact VNVNC Classic square badge in top-right (always crisp, cached sprite)
+        draw_vnvnc_classic_logo(
+            buffer,
+            cx=111,
+            cy=17,
+            size=26,
+            time_ms=t_ms,
+            glow_color=primary,
+            sweep=True,
+            pulse_border=True,
+        )
+
+        # Subtle breathing center focus reticle so guests look right at the camera
+        reticle_r = 9 + int(round(math.sin(t * 3.0) * 1.5))
+        ret_col = scale_color(primary, 0.7)
+        cx, cy = 64, 49
+        draw_rect(buffer, cx - reticle_r, cy, 4, 1, ret_col)
+        draw_rect(buffer, cx + reticle_r - 3, cy, 4, 1, ret_col)
+        draw_rect(buffer, cx, cy - reticle_r, 1, 4, ret_col)
+        draw_rect(buffer, cx, cy + reticle_r - 3, 1, 4, ret_col)
+
+        # High-contrast bottom CTA band with big readable "ЖМИ!" + bouncing chevron
+        draw_scrim_band(
+            buffer,
+            95,
+            128,
+            bg_color=self.THEME_BLACK,
+            alpha=0.80,
+            top_line_color=primary,
+        )
+        pulse = 0.78 + 0.22 * math.sin(t * 5.0)
+        cta_col = lerp_color(primary, (255, 255, 255), pulse)
+        draw_outlined_centered_text(buffer, "ЖМИ!", 99, cta_col, scale=2, outline_px=1)
+        bounce = int(round((math.sin(t * 6.5) * 0.5 + 0.5) * 3))
+        draw_down_chevron(buffer, 64, 118 + bounce, primary, size=5, outline=True)
 
     def _render_result(self, buffer: NDArray[np.uint8]) -> None:
-        """Render result screen - full screen AI photo or QR."""
+        """Render result screen - full screen AI photo or self-explanatory QR."""
+        import math
+
+        t_ms = float(self._time_in_phase)
+        t = t_ms / 1000.0
+        primary = self.THEME_CHROME
+
         if self._state.result_view == "photo":
             # Full screen AI-generated photo booth (1:1 square for display)
             if self._state.ai_display_frame is not None:
                 np.copyto(buffer, self._state.ai_display_frame)
             elif self._state.photo_frame is not None:
-                # Fallback to original photo if AI failed
                 np.copyto(buffer, self._state.photo_frame)
             else:
-                fill(buffer, self.THEME_BLACK)
-                draw_centered_text(buffer, "ФОТО", 55, self.THEME_CHROME, scale=1)
+                draw_neon_plasma_bg(buffer, t_ms, primary, self.THEME_RED, self.THEME_BLACK)
+                draw_outlined_centered_text(buffer, "ФОТО", 48, (255, 255, 255), scale=2)
 
-            # Download hint overlay at bottom
-            result_band = buffer[-28:, :, :]
-            result_band[:] = (result_band.astype(np.float32) * 0.3).astype(np.uint8)
-            result_tint = np.asarray(self.THEME_BLACK, dtype=np.uint16) // 2
-            result_band[:] = np.minimum(result_band.astype(np.uint16) + result_tint, 255).astype(
-                np.uint8
+            # Subtle animated neon corner glint framing the completed photo
+            draw_corner_brackets(buffer, 2, 2, 126, 98, length=10, thickness=2, color=primary)
+
+            # High-contrast bottom CTA bar (big readable scale=2, no tiny 3-line wall!)
+            draw_scrim_band(
+                buffer,
+                99,
+                128,
+                bg_color=self.THEME_BLACK,
+                alpha=0.82,
+                top_line_color=primary,
             )
-            draw_rect(buffer, 0, 100, 128, 2, self.THEME_CHROME)
 
-            # Animated diagonal arrow pointing down-right (↘)
-            arrow_color = self.THEME_CHROME
-            # Pulsing animation - arrow bounces toward corner
-            bounce = int(3 * abs(((self._time_in_phase // 150) % 10) - 5) / 5)
-            ax, ay = 118 + bounce, 108 + bounce  # Arrow tip position (bottom-right area)
+            # Alternate every 2.5s between "< QR >" (left/right arrows toggle QR) and "ЗАБЕРИ!"
+            show_qr_hint = (int(t_ms // 2500) % 2) == 0
+            label = "< QR >" if show_qr_hint else "ЗАБЕРИ!"
+            pulse = 0.75 + 0.25 * math.sin(t * 5.0)
+            txt_col = lerp_color(primary, (255, 255, 255), pulse)
+            draw_outlined_centered_text(buffer, label, 104, txt_col, scale=2, outline_px=1)
 
-            # Larger arrow with thicker lines
-            for offset in range(-1, 2):  # Draw 3 lines for thickness
-                draw_line(buffer, ax - 18 + offset, ay - 14, ax + offset, ay, arrow_color)  # Shaft
-                draw_line(
-                    buffer, ax + offset, ay, ax - 6 + offset, ay - 2, arrow_color
-                )  # Arrowhead left
-                draw_line(
-                    buffer, ax + offset, ay, ax - 2 + offset, ay - 6, arrow_color
-                )  # Arrowhead top
-
-            draw_text(buffer, "СКАНИРУЙ КОД", 4, 102, self.THEME_CHROME, scale=1)
-            draw_text(buffer, "ЧЕРЕЗ 2-3 МИН ОБНОВИ", 4, 110, (200, 180, 255), scale=1)
-            draw_text(buffer, "НАЙДЕШЬ ФОТО", 4, 118, (200, 180, 255), scale=1)
+            if not show_qr_hint:
+                # Point down to the physical thermal receipt tray when prompting to take receipt
+                bounce = int(round((math.sin(t * 6.5) * 0.5 + 0.5) * 2))
+                draw_down_chevron(buffer, 64, 121 + bounce, primary, size=4, outline=True)
 
         elif self._state.result_view == "qr":
-            # Full screen QR code
-            fill(buffer, (255, 255, 255))  # White background for QR
+            if self._state.qr_image is not None or self._state.qr_url:
+                # Pure white canvas so phone cameras decode instantly
+                fill(buffer, (255, 255, 255))
 
-            if self._state.qr_image is not None:
-                qr_h, qr_w = self._state.qr_image.shape[:2]
-                target_size = 120
-                if qr_h != target_size or qr_w != target_size:
-                    from PIL import Image
+                # Compact 13px dark header bar so QR screen is self-explanatory without ticker
+                draw_rect(buffer, 0, 0, 128, 12, (10, 6, 14))
+                draw_rect(buffer, 0, 12, 128, 1, primary)
+                # Mini VNVNC crimson accent bars flanking the header
+                draw_rect(buffer, 3, 2, 3, 8, VNVNC_CRIMSON)
+                draw_rect(buffer, 122, 2, 3, 8, VNVNC_CRIMSON)
+                draw_centered_text(buffer, "СКАНИРУЙ QR", 3, (255, 255, 255), scale=1)
 
-                    qr_img = Image.fromarray(self._state.qr_image)
-                    qr_img = qr_img.resize((target_size, target_size), Image.Resampling.NEAREST)
-                    qr_scaled = np.array(qr_img, dtype=np.uint8)
-                else:
-                    qr_scaled = self._state.qr_image
+                qr_scaled = (
+                    render_crisp_qr_matrix(self._state.qr_url, max_size=104)
+                    if self._state.qr_url
+                    else None
+                )
+                if qr_scaled is None and self._state.qr_image is not None:
+                    qr_src = self._state.qr_image
+                    if int(qr_src[0, 0, 0]) < 128:
+                        qr_src = (255 - qr_src).astype(np.uint8)
+                    qr_h, qr_w = qr_src.shape[:2]
+                    target_size = 100
+                    if qr_h != target_size or qr_w != target_size:
+                        from PIL import Image
 
-                qr_h, qr_w = qr_scaled.shape[:2]
-                x_offset = (128 - qr_w) // 2
-                y_offset = (128 - qr_h) // 2
-                buffer[y_offset : y_offset + qr_h, x_offset : x_offset + qr_w] = qr_scaled
+                        qr_img = Image.fromarray(qr_src)
+                        qr_img = qr_img.resize((target_size, target_size), Image.Resampling.NEAREST)
+                        qr_scaled = np.array(qr_img, dtype=np.uint8)
+                    else:
+                        qr_scaled = qr_src
+
+                if qr_scaled is not None:
+                    qr_h, qr_w = qr_scaled.shape[:2]
+                    x_offset = (128 - qr_w) // 2
+                    y_offset = 14 + (114 - qr_h) // 2
+                    buffer[y_offset : y_offset + qr_h, x_offset : x_offset + qr_w] = qr_scaled
             elif self._state.is_uploading:
-                fill(buffer, self.THEME_RED)
-                draw_centered_text(buffer, "UPLOAD", 50, self.THEME_CHROME, scale=1)
-                draw_centered_text(buffer, "QR...", 65, self.THEME_CHROME, scale=1)
+                draw_neon_plasma_bg(buffer, t_ms, primary, self.THEME_RED, self.THEME_BLACK)
+                draw_chasing_border(buffer, t_ms, primary=primary, thickness=2)
+                draw_vnvnc_classic_logo(buffer, 64, 42, size=42, time_ms=t_ms, glow_color=primary)
+                draw_outlined_centered_text(buffer, "QR...", 82, (255, 255, 255), scale=2)
             else:
-                fill(buffer, self.THEME_RED)
-                draw_centered_text(buffer, "QR", 50, self.THEME_CHROME, scale=1)
-                draw_centered_text(buffer, "ЖДИТЕ", 65, self.THEME_CHROME, scale=1)
-
-            # Hint stays on ticker/LCD for full-screen QR
+                draw_neon_plasma_bg(buffer, t_ms, primary, self.THEME_RED, self.THEME_BLACK)
+                draw_chasing_border(buffer, t_ms, primary=primary, thickness=2)
+                draw_vnvnc_classic_logo(buffer, 64, 42, size=42, time_ms=t_ms, glow_color=primary)
+                draw_outlined_centered_text(buffer, "ЖДИ QR", 82, (255, 255, 255), scale=2)
 
     def _get_ticker_presentation(self) -> tuple[str, tuple[int, int, int]]:
         """Return ticker copy and color for the current user journey state."""

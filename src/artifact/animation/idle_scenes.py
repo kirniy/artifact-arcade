@@ -904,6 +904,9 @@ class RotatingIdleAnimation:
         if self.idle_variant == "alye_parusa":
             self._draw_alye_parusa_overlay(buffer, scene, t)
             return
+        if self.idle_variant == "mean_girls":
+            self._draw_mean_girls_overlay(buffer, t)
+            return
 
         if self.idle_variant == "slavic":
             accent_map = {
@@ -988,6 +991,71 @@ class RotatingIdleAnimation:
         title = self.cringe_scene_titles.get(scene, fallback_title)
         self._draw_centered_title(buffer, title, 4, accent)
         draw_centered_text(buffer, "VNVNC.RU", 112, accent, scale=1)
+
+    def _draw_mean_girls_overlay(self, buffer: NDArray[np.uint8], t: float) -> None:
+        """Mean Girls kinetic idle overlay with VNVNC Classic badge and bold main-screen CTA."""
+        from artifact.graphics.vnvnc_ui import (
+            draw_chasing_border,
+            draw_down_chevron,
+            draw_outlined_centered_text,
+            draw_scrim_band,
+            draw_vnvnc_classic_logo,
+            lerp_color,
+        )
+
+        accent = self._theme.theme_chrome  # Electric magenta (245, 5, 246)
+        time_ms = t * 1000.0
+
+        # Subtle dark top strip + crisp VNVNC Classic square badge in top-left
+        draw_scrim_band(buffer, 0, 26, bg_color=(12, 4, 9), alpha=0.58)
+        draw_vnvnc_classic_logo(
+            buffer,
+            cx=16,
+            cy=15,
+            size=24,
+            time_ms=time_ms,
+            glow_color=accent,
+            sweep=True,
+            pulse_border=True,
+        )
+        # Clean theme title in top-right/center area so it never touches the badge
+        from artifact.graphics.text_utils import draw_text
+        draw_text(buffer, "MEAN GIRLS", 34, 11, (255, 255, 255), scale=1)
+
+        # Dual neon chasing runners around the perimeter
+        draw_chasing_border(buffer, time_ms, primary=accent, secondary=(255, 255, 255), thickness=2)
+
+        # Floating crisp sparkles on the upper/side margins (center stays clean for video)
+        for idx in range(5):
+            px = int(64 + math.sin(t * 0.9 + idx * 1.9) * 46)
+            py = int(58 + math.cos(t * 1.2 + idx * 1.4) * 28)
+            if 4 <= px < 124 and 24 <= py < 94:
+                draw_circle(buffer, px, py, 1, (255, 255, 255))
+
+        # High-contrast bottom CTA scrim so guests know to press the button even without top ticker
+        draw_scrim_band(
+            buffer,
+            96,
+            128,
+            bg_color=(12, 4, 9),
+            alpha=0.80,
+            top_line_color=accent,
+        )
+        cta_label = "ЖМИ!" if (int(time_ms // 2600) % 2) == 0 else "ФОТО!"
+        pulse = 0.72 + 0.28 * math.sin(t * 5.0)
+        cta_col = lerp_color(accent, (255, 255, 255), pulse)
+        draw_outlined_centered_text(
+            buffer,
+            cta_label,
+            100,
+            cta_col,
+            scale=2,
+            outline_color=(0, 0, 0),
+            outline_px=1,
+            glow_color=accent,
+        )
+        bounce = int(round((math.sin(t * 6.5) * 0.5 + 0.5) * 2))
+        draw_down_chevron(buffer, 64, 119 + bounce, accent, size=4, outline=True)
 
     def _draw_boilingroom_overlay(self, buffer: NDArray[np.uint8], t: float) -> None:
         """Keep the canonical chrome emblem clean inside a restrained red club frame."""

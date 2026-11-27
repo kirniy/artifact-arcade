@@ -1865,22 +1865,40 @@ class ModeManager:
         pulse = 0.7 + 0.3 * math.sin(t * 4)
         glow_color = tuple(int(c * pulse) for c in mode_color)
 
-        # Text area bounds (used for layout, no background panel)
-        panel_y1, panel_y2 = 36, 96
+        # === STEP 2: KINETIC FRAME + VNVNC CLASSIC LOGO HEADER ===
+        from artifact.graphics.vnvnc_ui import (
+            draw_corner_brackets,
+            draw_down_chevron,
+            draw_outlined_centered_text,
+            draw_scrim_band,
+            draw_vnvnc_classic_logo,
+            lerp_color,
+        )
 
-        # === STEP 2.5: VNVNC TEXT LOGO (above mode name) ===
-        # Simple text rendering - more reliable than image logo on 128x128 screen
-        from artifact.graphics.text_utils import draw_centered_text
-        # Pulsing red color matching the VNVNC brand
-        logo_pulse = 0.8 + 0.2 * math.sin(t * 2)
-        logo_color = (int(200 * logo_pulse), int(40 * logo_pulse), int(50 * logo_pulse))
-        draw_centered_text(buffer, "VNVNC", 12, logo_color, scale=1)
+        time_ms = float(self._time_in_state)
+        draw_corner_brackets(buffer, 2, 2, 126, 94, length=11, thickness=2, color=mode_color)
+
+        # Crisp VNVNC Classic square logo centered at top
+        draw_vnvnc_classic_logo(
+            buffer,
+            cx=64,
+            cy=17,
+            size=26,
+            time_ms=time_ms,
+            glow_color=mode_color,
+            sweep=True,
+            pulse_border=True,
+        )
+
+        # Dark glass scrim behind the mode title so it always pops over live club camera
+        draw_scrim_band(buffer, 36, 92, bg_color=(10, 4, 12), alpha=0.58)
+        panel_y1, panel_y2 = 38, 90
 
         # === STEP 3: NAVIGATION ARROWS (behind text) ===
         font = load_font("cyrillic")
         if len(self._mode_order) > 1:
             bounce = int(math.sin(t * 6) * 3)
-            arrow_y = 55
+            arrow_y = 56
 
             # Left arrow with outline
             for ox, oy in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
@@ -1897,14 +1915,14 @@ class ModeManager:
 
         label = (mode.display_name or mode.name).strip().upper()
         font = load_font("cyrillic")
-        max_width = 120  # Give labels nearly the full safe width to avoid needless cropping
+        max_width = 116
         max_height = panel_y2 - panel_y1 - 4
 
         def layout_lines(scale: int, max_lines: int):
             lines = smart_wrap_text(label, max_width, font, scale)
             if len(lines) > max_lines:
                 return None, None, None
-            line_height = CHAR_HEIGHT * scale + 2
+            line_height = CHAR_HEIGHT * scale + 3
             total_height = len(lines) * line_height
             return lines, line_height, total_height
 
@@ -1920,52 +1938,43 @@ class ModeManager:
             total_height = len(lines) * line_height
 
         text_y = panel_y1 + (panel_y2 - panel_y1 - total_height) // 2
+        title_col = lerp_color(mode_color, (255, 255, 255), 0.35 + 0.25 * math.sin(t * 4))
         for line in lines:
-            text_w, _ = font.measure_text(line)
-            text_x = 64 - (text_w * scale) // 2
-            for ox, oy in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
-                draw_text_bitmap(buffer, line, text_x + ox, text_y + oy, (0, 0, 0), font, scale)
-            draw_text_bitmap(buffer, line, text_x, text_y, glow_color, font, scale)
+            draw_outlined_centered_text(
+                buffer,
+                line,
+                text_y,
+                title_col,
+                scale=scale,
+                outline_color=(0, 0, 0),
+                outline_px=2 if scale >= 2 else 1,
+                glow_color=mode_color,
+            )
             text_y += line_height
 
         # === STEP 5: PROGRESS DOTS (no counter!) ===
         num_modes = len(self._mode_order)
         if num_modes > 1:
-            # Calculate dot layout
             max_dots_width = 100
             dot_spacing = min(8, max_dots_width // max(1, num_modes - 1))
             total_width = (num_modes - 1) * dot_spacing
             start_x = 64 - total_width // 2
-            dot_y = 100
+            dot_y = 92
 
             for i in range(num_modes):
                 x = start_x + i * dot_spacing
                 if i == self._selected_index:
-                    # Current mode - larger bright dot
                     draw_rect(buffer, x - 2, dot_y - 2, 5, 5, mode_color)
-                    # Glow effect
-                    for gx in range(-1, 2):
-                        for gy in range(-1, 2):
-                            if 0 <= x + gx - 3 < 128 and 0 <= dot_y + gy - 3 < 128:
-                                buffer[dot_y + gy - 3, x + gx - 3] = [
-                                    min(255, int(buffer[dot_y + gy - 3, x + gx - 3, 0]) + 30),
-                                    min(255, int(buffer[dot_y + gy - 3, x + gx - 3, 1]) + 30),
-                                    min(255, int(buffer[dot_y + gy - 3, x + gx - 3, 2]) + 30)
-                                ]
                 else:
-                    # Other modes - small dim dot
-                    draw_rect(buffer, x - 1, dot_y - 1, 3, 3, (80, 80, 100))
+                    draw_rect(buffer, x - 1, dot_y - 1, 3, 3, (90, 90, 110))
 
-        # === STEP 6: BOTTOM PROMPT ===
-        prompt_y = 115
-        pulse_prompt = 0.65 + 0.35 * (1 if int(t * 2) % 2 == 0 else 0.75)
-        prompt_color = tuple(int(c * pulse_prompt) for c in mode_color)
-        # Black outline
-        for ox in [-1, 0, 1]:
-            for oy in [-1, 0, 1]:
-                if ox != 0 or oy != 0:
-                    draw_centered_text(buffer, "▼НАЖМИ СТАРТ▼", prompt_y + oy, (0, 0, 0), scale=1)
-        draw_centered_text(buffer, "▼НАЖМИ СТАРТ▼", prompt_y, prompt_color, scale=1)
+        # === STEP 6: BIG READABLE BOTTOM CTA ===
+        draw_scrim_band(buffer, 96, 128, bg_color=(10, 4, 12), alpha=0.84, top_line_color=mode_color)
+        cta_pulse = 0.72 + 0.28 * math.sin(t * 5.0)
+        cta_col = lerp_color(mode_color, (255, 255, 255), cta_pulse)
+        draw_outlined_centered_text(buffer, "СТАРТ", 100, cta_col, scale=2, outline_px=1)
+        chev_bounce = int(round((math.sin(t * 6.5) * 0.5 + 0.5) * 2))
+        draw_down_chevron(buffer, 64, 119 + chev_bounce, mode_color, size=4, outline=True)
 
     def _render_camera_effect_background(self, buffer, t: float) -> None:
         """Apply mode-colored tint over camera frame - smooth, not pixelated."""
@@ -2565,49 +2574,45 @@ class ModeManager:
                 draw_circle(buffer, x, y, 1, (80, 80, 100))  # Inactive dot
 
     def _render_printing(self, buffer) -> None:
-        """Render printing progress and take-receipt prompt."""
-        from artifact.graphics.text_utils import draw_centered_text
-        from artifact.graphics.primitives import fill, draw_rect
+        """Render animated VNVNC printing progress and take-receipt prompt."""
+        from artifact.graphics.vnvnc_ui import (
+            draw_chasing_border,
+            draw_down_chevron,
+            draw_neon_plasma_bg,
+            draw_outlined_centered_text,
+            draw_pixel_receipt_animation,
+            draw_shimmer_progress_bar,
+            draw_vnvnc_classic_logo,
+            lerp_color,
+        )
 
-        fill(buffer, (30, 30, 30))
+        time_ms = float(self._time_in_state)
+        t = time_ms / 1000.0
+        theme = get_current_theme()
+        accent = theme.theme_chrome
+        secondary = theme.theme_red
+        bg_dark = theme.theme_black
+
+        draw_neon_plasma_bg(buffer, time_ms, accent, secondary, bg_dark, intensity=0.45, show_grid=True)
+        draw_chasing_border(buffer, time_ms, primary=accent, secondary=(255, 255, 255), thickness=2)
 
         if self._time_in_state < 8000:
-            # Phase 1: Printing progress (0-8 seconds)
-            draw_centered_text(buffer, "ПЕЧАТАЮ", 35, (255, 255, 255), scale=2)
-
-            # Progress bar - centered
-            progress = min(1.0, self._time_in_state / 8000)
-            bar_width = int(100 * progress)
-            bar_x = (128 - 100) // 2  # Center the bar
-            draw_rect(buffer, bar_x, 60, 100, 10, (50, 50, 50))
-            draw_rect(buffer, bar_x, 60, bar_width, 10, (0, 200, 100))
-
-            # Dots animation - centered below progress bar
-            dots = "." * (int(self._time_in_state / 300) % 4)
-            if dots:
-                draw_centered_text(buffer, dots, 80, (200, 200, 200), scale=2)
+            # Phase 1: Animated pixel receipt sliding out + shimmer progress bar
+            draw_outlined_centered_text(buffer, "ПЕЧАТЬ", 12, (255, 255, 255), scale=2, glow_color=accent)
+            draw_pixel_receipt_animation(buffer, cx=64, cy=62, time_ms=time_ms, accent=accent)
+            progress = min(1.0, self._time_in_state / 8000.0)
+            draw_shimmer_progress_bar(buffer, 14, 108, 100, 9, progress, accent, time_ms=time_ms)
         else:
-            # Phase 2: Take receipt prompt (8-14 seconds)
-            # Flashing effect - blink every 400ms
-            flash_on = (int(self._time_in_state / 400) % 2) == 0
+            # Phase 2: Take receipt prompt with VNVNC Classic badge + bold bouncing chevrons
+            draw_vnvnc_classic_logo(buffer, cx=64, cy=25, size=32, time_ms=time_ms, glow_color=accent)
+            pulse = 0.65 + 0.35 * math.sin(t * 7.0)
+            txt_col = lerp_color(accent, (255, 255, 255), pulse)
+            draw_outlined_centered_text(buffer, "ЗАБЕРИ", 52, (255, 255, 255), scale=2, glow_color=accent)
+            draw_outlined_centered_text(buffer, "ЧЕК!", 74, txt_col, scale=2, glow_color=accent)
 
-            if flash_on:
-                # Draw down arrow at top
-                arrow_color = (255, 200, 100)
-                draw_centered_text(buffer, "V", 15, arrow_color, scale=2)
-                draw_centered_text(buffer, "V", 30, arrow_color, scale=2)
-
-                # Main text
-                draw_centered_text(buffer, "ЗАБЕРИ", 55, (255, 255, 255), scale=2)
-                draw_centered_text(buffer, "ЧЕК", 80, (255, 255, 255), scale=2)
-
-                # Down arrow at bottom
-                draw_centered_text(buffer, "V", 100, arrow_color, scale=2)
-            else:
-                # Dim version during flash-off
-                dim_color = (80, 60, 40)
-                draw_centered_text(buffer, "ЗАБЕРИ", 55, dim_color, scale=2)
-                draw_centered_text(buffer, "ЧЕК", 80, dim_color, scale=2)
+            bounce = int(round((math.sin(t * 7.0) * 0.5 + 0.5) * 4))
+            draw_down_chevron(buffer, 64, 98 + bounce, accent, size=6, outline=True)
+            draw_down_chevron(buffer, 64, 109 + bounce, (255, 255, 255), size=5, outline=True)
 
     def _render_admin_menu(self, buffer) -> None:
         """Render admin menu."""

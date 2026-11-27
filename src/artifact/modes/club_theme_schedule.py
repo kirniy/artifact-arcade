@@ -9,10 +9,17 @@ END = datetime(2026, 9, 20, 7, tzinfo=MOSCOW)
 
 
 def scheduled_theme(now=None):
-    if os.getenv('ARTIFACT_CLUB_THEME_SCHEDULE', '').lower() == 'ticketscloud':
+    schedule = os.getenv('ARTIFACT_CLUB_THEME_SCHEDULE', '').lower()
+    if schedule == 'mean-girls-2026':
+        now = datetime.now(MOSCOW) if now is None else now
+        if now.tzinfo is None:
+            raise ValueError('Schedule requires a timezone-aware clock')
+        cutoff = datetime(2026, 11, 28, 7, tzinfo=MOSCOW)
+        return 'mean-girls' if now.astimezone(MOSCOW) < cutoff else 'vse-svoi'
+    if schedule == 'ticketscloud':
         from artifact.modes.ticketscloud_theme_schedule import scheduled_theme as event_theme
         return event_theme(now)
-    if os.getenv('ARTIFACT_CLUB_THEME_SCHEDULE', '').lower() != 'project-x-2026':
+    if schedule != 'project-x-2026':
         return None
     now = datetime.now(MOSCOW) if now is None else now
     if now.tzinfo is None:
