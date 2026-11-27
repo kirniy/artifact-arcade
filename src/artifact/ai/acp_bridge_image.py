@@ -80,10 +80,10 @@ def _parse_timeout(raw: str, default: float = 95.0) -> float:
 
 
 def _encode_reference(raw: bytes, mime_hint: str, is_subject: bool) -> tuple[str, str]:
-    """Bound reference image dimensions for fast uplink without altering framing."""
+    """Bound reference image dimensions for fast uplink over Tailscale without altering framing."""
     with Image.open(io.BytesIO(raw)) as source:
         transposed = ImageOps.exif_transpose(source)
-        limit = 1536 if is_subject else 1024
+        limit = 1024 if is_subject else 768
         transposed.thumbnail((limit, limit), Image.Resampling.LANCZOS)
         out = io.BytesIO()
         has_alpha = transposed.mode in ("RGBA", "LA") or (
@@ -93,7 +93,7 @@ def _encode_reference(raw: bytes, mime_hint: str, is_subject: bool) -> tuple[str
             transposed.convert("RGBA").save(out, format="PNG", optimize=True)
             mime = "image/png"
         else:
-            transposed.convert("RGB").save(out, format="JPEG", quality=92)
+            transposed.convert("RGB").save(out, format="JPEG", quality=86)
             mime = "image/jpeg"
     return base64.b64encode(out.getvalue()).decode("ascii"), mime
 
@@ -153,7 +153,7 @@ async def generate_image(
 
     model = active_model()
     full_prompt = f"{style}. {prompt}" if style else prompt
-    total_timeout = _parse_timeout(os.getenv("GEMINI_ACP_BRIDGE_TIMEOUT", "95"))
+    total_timeout = _parse_timeout(os.getenv("GEMINI_ACP_BRIDGE_TIMEOUT", "120"))
 
     def _build_payload() -> dict[str, Any]:
         input_items: list[dict[str, str]] = [{"type": "text", "text": full_prompt}]
@@ -173,7 +173,7 @@ async def generate_image(
                 "type": "image",
                 "aspect_ratio": aspect_ratio,
                 "image_size": image_size or "1K",
-                "mime_type": "image/png",
+                "mime_type": "image/jpeg",
             },
             "input": input_items,
         }
