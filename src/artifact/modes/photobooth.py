@@ -669,15 +669,22 @@ class PhotoboothMode(BaseMode):
         return camera_service.capture_best_jpeg(quality=max(quality, 95))
 
     async def _generate_local_guest_portrait(self) -> Optional[tuple]:
-        from artifact.utils.local_guest_portrait import render_guest_portrait
+        from artifact.utils.local_guest_portrait import (
+            render_guest_display_square,
+            render_guest_portrait,
+        )
         try:
             label = await asyncio.to_thread(
                 render_guest_portrait, self._state.photo_bytes,
                 theme_id=self._theme.ai_style_key,
             )
+            display = await asyncio.to_thread(
+                render_guest_display_square, self._state.photo_bytes,
+                theme_id=self._theme.ai_style_key,
+            )
             date, clock = get_moscow_party_stamp(self._theme)
             label = self._stamp_white_theme_footer(label, date, clock)
-            return self._crop_to_square(label), label
+            return display, label
         except Exception:
             logger.exception("Local guest portrait failed; retaining original camera image")
             return self._state.photo_bytes, self._state.photo_bytes

@@ -205,6 +205,30 @@ def _render_vse_svoi_card(photo: Image.Image) -> bytes:
     return out.getvalue()
 
 
+def render_guest_display_square(photo_bytes: bytes, *, theme_id: str = "mean-girls") -> bytes:
+    """Render a dedicated 1:1 LED display preview keeping guests fully visible above the bottom bar."""
+    theme_id = theme_id.replace("_", "-").lower()
+    photo = ImageOps.exif_transpose(Image.open(io.BytesIO(photo_bytes))).convert("RGB")
+    photo.thumbnail((900, 900), Image.Resampling.LANCZOS)
+
+    # Photobooth result screen draws the bottom CTA bar at y=99..128 on the 128x128 LED wall.
+    # Fit the rescued full-width guest portrait cleanly into the upper 768x594 (128x99) safe area.
+    safe_w, safe_h = 768, 594
+    cropped = _group_safe_vertical_crop(np.asarray(photo, dtype=np.uint8), safe_w / safe_h)
+    if theme_id == "mean-girls":
+        graded = _grade_y2k_rose_duotone(cropped)
+        bg_col = (12, 4, 9)
+    else:
+        graded = _grade_paparazzi_bw(cropped)
+        bg_col = (8, 8, 10)
+
+    canvas = Image.new("RGB", (768, 768), bg_col)
+    canvas.paste(graded.resize((safe_w, safe_h), Image.Resampling.LANCZOS), (0, 0))
+    out = io.BytesIO()
+    canvas.save(out, format="PNG")
+    return out.getvalue()
+
+
 def render_guest_portrait(photo_bytes: bytes, *, theme_id: str = "twilight") -> bytes:
     """Render an editorial offline portrait with low-light rescue and full-width group safety."""
     theme_id = theme_id.replace("_", "-").lower()
