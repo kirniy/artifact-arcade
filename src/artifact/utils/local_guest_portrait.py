@@ -184,49 +184,21 @@ def _render_mean_girls_card(photo: Image.Image) -> bytes:
 
 
 def _render_vse_svoi_card(photo: Image.Image) -> bytes:
-    """Render the VNVNC ВСЕ СВОИ backlit stained-glass angel editorial card."""
+    """Render the VNVNC ВСЕ СВОИ stained-glass + cybersigilism zine poster card."""
     canvas = _load_template(str(VSE_SVOI_TEMPLATE)).copy()
 
-    # Clean header lockup inside the top of the frosted window (below the stained-glass angel)
-    draw = ImageDraw.Draw(canvas)
-    try:
-        title_font = ImageFont.truetype(str(MEAN_GIRLS_FONT), 36)
-    except OSError:
-        title_font = ImageFont.load_default()
-
-    header_y = 588
-    if VNVNC_CLASSIC_LOGO.is_file():
-        logo = _load_rgba_resized(str(VNVNC_CLASSIC_LOGO), (64, 64))
-        lw, lh = logo.size
-        text_bbox = draw.textbbox((0, 0), "ВСЕ СВОИ", font=title_font)
-        tw = text_bbox[2] - text_bbox[0]
-        gap = 18
-        total_w = lw + gap + tw
-        start_x = (CANVAS_W - total_w) // 2
-        canvas.alpha_composite(logo, (start_x, header_y - lh // 2))
-        draw.text(
-            (start_x + lw + gap, header_y),
-            "ВСЕ СВОИ",
-            fill=(24, 16, 20, 255),
-            font=title_font,
-            anchor="lm",
-        )
-    else:
-        draw.text((CANVAS_W // 2, header_y), "ВСЕ СВОИ", fill=(24, 16, 20, 255), font=title_font, anchor="mm")
-
-    # Wide group-safe window (544x486) cleanly framed inside the stained-glass side borders
-    win_w, win_h = 544, 486
+    # Exact double-bordered risograph window in the template: x=86..682, y=716..1186 -> inset cleanly
+    win_w, win_h = 584, 456
     cropped = _group_safe_vertical_crop(np.asarray(photo, dtype=np.uint8), win_w / win_h)
     graded = _grade_paparazzi_bw(cropped).resize((win_w, win_h), Image.Resampling.LANCZOS)
 
-    _mount_polaroid_card(
-        canvas,
-        graded,
-        center_y=912,
-        mat_color=(254, 252, 248, 255),
-        border_color=(158, 24, 34, 255),
-        shadow_color=(20, 10, 14, 95),
-    )
+    x0 = (CANVAS_W - win_w) // 2
+    y0 = 722
+    canvas.paste(graded.convert("RGBA"), (x0, y0))
+
+    # Crisp thin black inner editorial rule around the photo
+    draw = ImageDraw.Draw(canvas)
+    draw.rectangle((x0, y0, x0 + win_w - 1, y0 + win_h - 1), outline=(18, 16, 18, 255), width=2)
 
     out = io.BytesIO()
     canvas.convert("RGB").save(out, format="PNG")
