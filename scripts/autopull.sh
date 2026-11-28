@@ -183,15 +183,15 @@ env_has_vse_svoi() {
 }
 
 mean_girls_event_window_active() {
-    # Friday night Mean Girls strictly until Saturday 07:00 Moscow time.
+    # Mean Girls weekend strictly until Sunday 07:00 Moscow time.
     moscow_stamp="$(TZ=Europe/Moscow date '+%Y%m%d%H%M')"
-    [ "$moscow_stamp" -ge 202611270000 ] && [ "$moscow_stamp" -lt 202611280700 ]
+    [ "$moscow_stamp" -ge 202611270000 ] && [ "$moscow_stamp" -lt 202611290700 ]
 }
 
 mean_girls_post_cutoff_vse_svoi_window_active() {
-    # After Saturday 07:00 MSK, transition .env cleanly to ВСЕ СВОИ.
+    # After Sunday 07:00 MSK, transition .env cleanly to ВСЕ СВОИ.
     moscow_stamp="$(TZ=Europe/Moscow date '+%Y%m%d%H%M')"
-    [ "$moscow_stamp" -ge 202611280700 ] && [ "$moscow_stamp" -lt 202612011200 ]
+    [ "$moscow_stamp" -ge 202611290700 ] && [ "$moscow_stamp" -lt 202612011200 ]
 }
 
 ensure_mean_girls_activation() {
@@ -212,7 +212,7 @@ ensure_mean_girls_activation() {
             return 1
         fi
 
-        log "Activating MEAN GIRLS photobooth theme until Saturday 07:00 MSK..."
+        log "Activating MEAN GIRLS photobooth theme until Sunday 07:00 MSK..."
         if ARTIFACT_REMOTE_DIR="$REPO_DIR" "$REPO_DIR/scripts/activate-mean-girls-photobooth.sh"; then
             # Pin in-process cutoff schedule so runtime flips to vse-svoi at 07:00 MSK even without reboot.
             python3 - "$REPO_DIR/.env" <<'PY'
@@ -245,7 +245,7 @@ PY
             log "ВСЕ СВОИ activation script is not present yet."
             return 1
         fi
-        log "Saturday 07:00 MSK passed; switching from MEAN GIRLS to ВСЕ СВОИ..."
+        log "Sunday 07:00 MSK passed; switching from MEAN GIRLS to ВСЕ СВОИ..."
         if ARTIFACT_REMOTE_DIR="$REPO_DIR" "$REPO_DIR/scripts/activate-vse-svoi-photobooth.sh"; then
             return 0
         fi

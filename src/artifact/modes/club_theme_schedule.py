@@ -14,8 +14,14 @@ def scheduled_theme(now=None):
         now = datetime.now(MOSCOW) if now is None else now
         if now.tzinfo is None:
             raise ValueError('Schedule requires a timezone-aware clock')
-        cutoff = datetime(2026, 11, 28, 7, tzinfo=MOSCOW)
+        cutoff = datetime(2026, 11, 29, 7, tzinfo=MOSCOW)
         return 'mean-girls' if now.astimezone(MOSCOW) < cutoff else 'vse-svoi'
+    if schedule == 'black-friday-2026':
+        now = datetime.now(MOSCOW) if now is None else now
+        if now.tzinfo is None:
+            raise ValueError('Schedule requires a timezone-aware clock')
+        cutoff = datetime(2026, 11, 22, 7, tzinfo=MOSCOW)
+        return 'black-friday' if now.astimezone(MOSCOW) < cutoff else 'vse-svoi'
     if schedule == 'ticketscloud':
         from artifact.modes.ticketscloud_theme_schedule import scheduled_theme as event_theme
         return event_theme(now)

@@ -133,21 +133,21 @@ def test_autopull_has_mean_girls_boot_activation():
     assert "ensure_mean_girls_activation" in text
     assert "activate-mean-girls-photobooth.sh" in text
     assert "activate-vse-svoi-photobooth.sh" in text
-    assert "202611280700" in text
+    assert "202611290700" in text
 
 
-def test_mean_girls_cutoff_schedule_switches_to_vse_svoi_saturday_7am_msk(monkeypatch):
+def test_mean_girls_cutoff_schedule_switches_to_vse_svoi_sunday_7am_msk(monkeypatch):
     from datetime import datetime, timezone
     from zoneinfo import ZoneInfo
     from artifact.modes.club_theme_schedule import scheduled_theme
 
     msk = ZoneInfo("Europe/Moscow")
     monkeypatch.setenv("ARTIFACT_CLUB_THEME_SCHEDULE", "mean-girls-2026")
-    assert scheduled_theme(datetime(2026, 11, 27, 23, 59, tzinfo=msk)) == "mean-girls"
-    assert scheduled_theme(datetime(2026, 11, 28, 6, 59, 59, tzinfo=msk)) == "mean-girls"
-    assert scheduled_theme(datetime(2026, 11, 28, 7, 0, 0, tzinfo=msk)) == "vse-svoi"
-    assert scheduled_theme(datetime(2026, 11, 28, 4, 0, 0, tzinfo=timezone.utc)) == "vse-svoi"
-    assert scheduled_theme(datetime(2026, 11, 28, 23, 0, 0, tzinfo=msk)) == "vse-svoi"
+    assert scheduled_theme(datetime(2026, 11, 28, 23, 59, tzinfo=msk)) == "mean-girls"
+    assert scheduled_theme(datetime(2026, 11, 29, 6, 59, 59, tzinfo=msk)) == "mean-girls"
+    assert scheduled_theme(datetime(2026, 11, 29, 7, 0, 0, tzinfo=msk)) == "vse-svoi"
+    assert scheduled_theme(datetime(2026, 11, 29, 4, 0, 0, tzinfo=timezone.utc)) == "vse-svoi"
+    assert scheduled_theme(datetime(2026, 11, 29, 23, 0, 0, tzinfo=msk)) == "vse-svoi"
 
 
 def test_luxury_local_guest_portraits_for_mean_girls_and_vse_svoi():
