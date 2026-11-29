@@ -23,7 +23,9 @@ class PixelFont:
     def __post_init__(self):
         if self.glyphs is None:
             self.glyphs = {}
-        self._mask_cache: Dict[Tuple[str, int], Tuple[NDArray[np.bool_], int]] = {}
+        self._mask_cache: Dict[
+            Tuple[str, int], Tuple[Tuple[Tuple[int, ...], ...], NDArray[np.bool_], int]
+        ] = {}
 
     def add_glyph(self, char: str, bitmap: List[List[int]]) -> None:
         """Add a character glyph to the font."""
@@ -33,15 +35,6 @@ class PixelFont:
 
     def get_glyph_mask(self, char: str, scale: int) -> Optional[Tuple[NDArray[np.bool_], int]]:
         """Return cached (bool_mask, unscaled_char_width) for a character at given scale."""
-        cache = getattr(self, "_mask_cache", None)
-        if cache is None:
-            cache = {}
-            self._mask_cache = cache
-        key = (char, scale)
-        cached = cache.get(key)
-        if cached is not None:
-            return cached
-
         glyph = self.glyphs.get(char)
         if glyph is None:
             glyph = self.glyphs.get(char.upper())
@@ -49,6 +42,16 @@ class PixelFont:
             glyph = self.glyphs.get('?')
         if glyph is None:
             return None
+
+        snapshot = tuple(tuple(r) for r in glyph)
+        cache = getattr(self, "_mask_cache", None)
+        if cache is None:
+            cache = {}
+            self._mask_cache = cache
+        key = (char, scale)
+        cached = cache.get(key)
+        if cached is not None and cached[0] == snapshot:
+            return cached[1], cached[2]
 
         char_width = len(glyph[0]) if glyph else self.char_width
         if scale <= 0 or not glyph:
@@ -61,9 +64,8 @@ class PixelFont:
                     if px:
                         arr[r_idx, c_idx] = True
             mask = arr if scale == 1 else np.repeat(np.repeat(arr, scale, axis=0), scale, axis=1)
-        result = (mask, char_width)
-        cache[key] = result
-        return result
+        cache[key] = (snapshot, mask, char_width)
+        return mask, char_width
 
     def get_glyph(self, char: str) -> Optional[List[List[int]]]:
         """Get the bitmap for a character."""

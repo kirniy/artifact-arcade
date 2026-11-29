@@ -475,22 +475,30 @@ def _pending_paths(prefix: str, filename: str) -> tuple[Path, Path]:
 
 
 def _atomic_write_bytes(target: Path, payload: bytes) -> None:
-    """Write bytes atomically via a sibling temp file + os.replace."""
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", dir=target.parent)
+    """Write bytes atomically via a sibling temp file + os.replace, preserving umask/mode."""
+    existing_mode: Optional[int] = None
     try:
-        with os.fdopen(fd, "wb") as handle:
+        existing_mode = target.stat().st_mode & 0o777
+    except OSError:
+        existing_mode = None
+
+    tmp_path = target.parent / f".{target.name}.{uuid.uuid4().hex[:8]}.tmp"
+    try:
+        # open(..., "xb") respects process umask thread-safely (unlike tempfile.mkstemp's 0600 + chmod 0644).
+        with open(tmp_path, "xb") as handle:
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
-        try:
-            os.chmod(tmp_name, 0o644)
-        except OSError:
-            pass
-        os.replace(tmp_name, target)
-    finally:
-        if os.path.exists(tmp_name):
+        if existing_mode is not None:
             try:
-                os.unlink(tmp_name)
+                os.chmod(tmp_path, existing_mode)
+            except OSError:
+                pass
+        os.replace(tmp_path, target)
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
             except OSError:
                 pass
 

@@ -2,6 +2,11 @@
 """Reproducible before/after benchmark comparing backup/pre-hardening-20261129 against HEAD.
 
 Verifies 100% bit-for-bit / pixel-for-pixel equivalence BEFORE timing each kernel.
+
+Note: For `_render_camera` in `"dither"` mode with an already-128x128 input frame,
+the legacy implementation mutated `self._camera_frame` in place on the first render;
+the hardened implementation preserves input immutability, so repeated renders of an
+unresized 128x128 camera frame intentionally avoid that corruption.
 """
 
 from __future__ import annotations

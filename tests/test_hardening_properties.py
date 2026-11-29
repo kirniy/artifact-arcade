@@ -545,6 +545,14 @@ def test_s3_upload_spool_atomic_and_fair_limit_under_locks(
         monkeypatch.setattr(s3_upload, "UPLOAD_SPOOL_DIR", spool_dir)
         monkeypatch.setattr(s3_upload, "_upload_redirect_html", lambda sid, url: True)
         monkeypatch.setattr(s3_upload, "refresh_public_photo_manifest", lambda prefix="photobooth": True)
+        from artifact.telegram import events as tg_events
+
+        recorded_events: list[tuple[str, dict]] = []
+        monkeypatch.setattr(
+            tg_events,
+            "append_bot_event",
+            lambda event_type, payload: recorded_events.append((event_type, payload)) or "test-evt",
+        )
         uploaded_keys: list[str] = []
 
         def fake_upload(local_path, s3_key, content_type, **kwargs):
@@ -642,3 +650,36 @@ def test_print_manager_idempotent_dedup_and_mutation_safety(issue_sequence: list
         assert manager._pending_print_keys == set()
 
     asyncio.run(_run_scenario())
+
+
+def test_pixel_font_cache_tracks_in_place_glyph_mutation() -> None:
+    from artifact.graphics.fonts.pixel_font import PixelFont
+
+    font = PixelFont(name="mut", char_height=2, char_width=2, spacing=1, glyphs={"A": [[1, 0], [0, 1]]})
+    b1 = np.zeros((8, 8, 3), dtype=np.uint8)
+    draw_text_bitmap(b1, "A", 0, 0, (255, 255, 255), font, scale=1)
+    assert tuple(b1[0, 0]) == (255, 255, 255)
+
+    # Mutate glyph list in place via get_glyph() -> cache MUST reflect new pixels
+    font.get_glyph("A")[0][0] = 0
+    b2 = np.zeros((8, 8, 3), dtype=np.uint8)
+    draw_text_bitmap(b2, "A", 0, 0, (255, 255, 255), font, scale=1)
+    assert tuple(b2[0, 0]) == (0, 0, 0)
+    assert tuple(b2[1, 1]) == (255, 255, 255)
+
+
+def test_atomic_write_bytes_respects_umask_and_existing_mode(tmp_path: Path) -> None:
+    import os
+
+    target = tmp_path / "private.json"
+    old_umask = os.umask(0o077)
+    try:
+        s3_upload._atomic_write_bytes(target, b"{}")
+        assert (target.stat().st_mode & 0o777) == 0o600
+    finally:
+        os.umask(old_umask)
+
+    # Replacing an existing 0o600 file under a looser umask preserves 0o600
+    s3_upload._atomic_write_bytes(target, b'{"ok":true}')
+    assert (target.stat().st_mode & 0o777) == 0o600
+    assert target.read_bytes() == b'{"ok":true}'
