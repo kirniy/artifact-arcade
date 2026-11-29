@@ -23,10 +23,49 @@ class PixelFont:
     def __post_init__(self):
         if self.glyphs is None:
             self.glyphs = {}
+        self._mask_cache: Dict[
+            Tuple[str, int], Tuple[Tuple[Tuple[int, ...], ...], NDArray[np.bool_], int]
+        ] = {}
 
     def add_glyph(self, char: str, bitmap: List[List[int]]) -> None:
         """Add a character glyph to the font."""
         self.glyphs[char] = bitmap
+        if hasattr(self, "_mask_cache"):
+            self._mask_cache.clear()
+
+    def get_glyph_mask(self, char: str, scale: int) -> Optional[Tuple[NDArray[np.bool_], int]]:
+        """Return cached (bool_mask, unscaled_char_width) for a character at given scale."""
+        glyph = self.glyphs.get(char)
+        if glyph is None:
+            glyph = self.glyphs.get(char.upper())
+        if glyph is None:
+            glyph = self.glyphs.get('?')
+        if glyph is None:
+            return None
+
+        snapshot = tuple(tuple(r) for r in glyph)
+        cache = getattr(self, "_mask_cache", None)
+        if cache is None:
+            cache = {}
+            self._mask_cache = cache
+        key = (char, scale)
+        cached = cache.get(key)
+        if cached is not None and cached[0] == snapshot:
+            return cached[1], cached[2]
+
+        char_width = len(glyph[0]) if glyph else self.char_width
+        if scale <= 0 or not glyph:
+            mask = np.zeros((0, 0), dtype=np.bool_)
+        else:
+            max_cols = max((len(r) for r in glyph), default=0)
+            arr = np.zeros((len(glyph), max_cols), dtype=np.bool_)
+            for r_idx, row in enumerate(glyph):
+                for c_idx, px in enumerate(row):
+                    if px:
+                        arr[r_idx, c_idx] = True
+            mask = arr if scale == 1 else np.repeat(np.repeat(arr, scale, axis=0), scale, axis=1)
+        cache[key] = (snapshot, mask, char_width)
+        return mask, char_width
 
     def get_glyph(self, char: str) -> Optional[List[List[int]]]:
         """Get the bitmap for a character."""
@@ -89,38 +128,35 @@ def draw_text_bitmap(
 
     h, w = buffer.shape[:2]
     cursor_x = x
+    step_space = font.char_width * scale + font.spacing * scale
+    spacing_scaled = font.spacing * scale
 
     for char in text:
         if char == ' ':
-            cursor_x += font.char_width * scale + font.spacing * scale
+            cursor_x += step_space
             continue
 
-        glyph = font.get_glyph(char)
-        if glyph is None:
-            # Try uppercase
-            glyph = font.get_glyph(char.upper())
-        if glyph is None:
-            # Use placeholder
-            glyph = font.get_glyph('?')
-        if glyph is None:
-            cursor_x += font.char_width * scale + font.spacing * scale
+        entry = font.get_glyph_mask(char, scale)
+        if entry is None:
+            cursor_x += step_space
             continue
 
-        # Draw the glyph
-        for row_idx, row in enumerate(glyph):
-            for col_idx, pixel in enumerate(row):
-                if pixel:
-                    for sy in range(scale):
-                        for sx in range(scale):
-                            px = cursor_x + col_idx * scale + sx
-                            py = y + row_idx * scale + sy
-                            if 0 <= px < w and 0 <= py < h:
-                                buffer[py, px] = color
+        mask, char_width = entry
+        mh, mw = mask.shape
+        if mh > 0 and mw > 0:
+            dy0 = max(0, y)
+            dy1 = min(h, y + mh)
+            dx0 = max(0, cursor_x)
+            dx1 = min(w, cursor_x + mw)
+            if dy0 < dy1 and dx0 < dx1:
+                sy0 = dy0 - y
+                sx0 = dx0 - cursor_x
+                sub_mask = mask[sy0 : sy0 + (dy1 - dy0), sx0 : sx0 + (dx1 - dx0)]
+                buffer[dy0:dy1, dx0:dx1][sub_mask] = color
 
-        char_width = len(glyph[0]) if glyph else font.char_width
-        cursor_x += char_width * scale + font.spacing * scale
+        cursor_x += char_width * scale + spacing_scaled
 
-    return (cursor_x - x - font.spacing * scale, font.char_height * scale)
+    return (cursor_x - x - spacing_scaled, font.char_height * scale)
 
 
 def get_default_font() -> PixelFont:

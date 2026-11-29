@@ -264,30 +264,11 @@ class PrintTestPanel:
             img = img.convert('L')
         canvas.paste(img, (x, y))
 
-        # Dither to 1-bit
+        # Dither to 1-bit and pack into TSPL polarity (1=white, 0=black)
+        from artifact.printing.raster import pack_1bit_raster
+
         canvas = canvas.convert('1', dither=Image.Dither.FLOYDSTEINBERG)
-
-        # Ensure width multiple of 8
-        width, height = canvas.size
-        if width % 8 != 0:
-            new_w = (width // 8 + 1) * 8
-            new_canvas = Image.new('1', (new_w, height), 1)
-            new_canvas.paste(canvas, (0, 0))
-            canvas = new_canvas
-            width = new_w
-
-        width_bytes = width // 8
-
-        # Build bitmap
-        bitmap = []
-        for row in range(height):
-            for xb in range(width_bytes):
-                byte_val = 0
-                for bit in range(8):
-                    px = xb * 8 + bit
-                    if px < canvas.width and canvas.getpixel((px, row)) == 0:
-                        byte_val |= (0x80 >> bit)
-                bitmap.append(byte_val ^ 0xFF)
+        bitmap, width_bytes, height = pack_1bit_raster(canvas, tspl_polarity=True)
 
         # TSPL commands
         commands = [
@@ -297,7 +278,7 @@ class PrintTestPanel:
             b"SET TEAR ON\r\n",
             b"CLS\r\n",
             f"BITMAP 0,0,{width_bytes},{height},0,".encode(),
-            bytes(bitmap),
+            bitmap,
             b"\r\n",
             b"PRINT 1,1\r\n"
         ]

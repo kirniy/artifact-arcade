@@ -474,6 +474,35 @@ def _pending_paths(prefix: str, filename: str) -> tuple[Path, Path]:
     return spool_dir / filename, spool_dir / f"{filename}.json"
 
 
+def _atomic_write_bytes(target: Path, payload: bytes) -> None:
+    """Write bytes atomically via a sibling temp file + os.replace, preserving umask/mode."""
+    existing_mode: Optional[int] = None
+    try:
+        existing_mode = target.stat().st_mode & 0o777
+    except OSError:
+        existing_mode = None
+
+    tmp_path = target.parent / f".{target.name}.{uuid.uuid4().hex[:8]}.tmp"
+    try:
+        # open(..., "xb") respects process umask thread-safely (unlike tempfile.mkstemp's 0600 + chmod 0644).
+        with open(tmp_path, "xb") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if existing_mode is not None:
+            try:
+                os.chmod(tmp_path, existing_mode)
+            except OSError:
+                pass
+        os.replace(tmp_path, target)
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+
 def _create_pending_upload(
     data: bytes,
     *,
@@ -487,8 +516,8 @@ def _create_pending_upload(
 ) -> PendingUpload:
     file_path, meta_path = _pending_paths(prefix, filename)
 
-    if not file_path.exists():
-        file_path.write_bytes(data)
+    if not file_path.exists() or file_path.stat().st_size != len(data):
+        _atomic_write_bytes(file_path, data)
 
     meta = {
         "prefix": prefix,
@@ -501,7 +530,7 @@ def _create_pending_upload(
         "file_path": str(file_path),
         "metadata": metadata or {},
     }
-    meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    _atomic_write_bytes(meta_path, json.dumps(meta, ensure_ascii=False, indent=2).encode("utf-8"))
 
     return PendingUpload(
         prefix=prefix,
@@ -911,7 +940,7 @@ def refresh_public_photo_manifest(prefix: str = "photobooth", max_items: int = 5
 
 def retry_pending_uploads(prefix: Optional[str] = None, limit: int = 50) -> dict:
     """Retry persisted uploads left behind by earlier failures."""
-    if not UPLOAD_SPOOL_DIR.exists():
+    if limit <= 0 or not UPLOAD_SPOOL_DIR.exists():
         return {"retried": 0, "succeeded": 0, "failed": 0}
 
     meta_files: list[Path] = []
@@ -925,7 +954,9 @@ def retry_pending_uploads(prefix: Optional[str] = None, limit: int = 50) -> dict
     failed = 0
     manifest_prefixes: set[str] = set()
 
-    for meta_path in meta_files[:limit]:
+    for meta_path in meta_files:
+        if retried >= limit:
+            break
         filename = meta_path.name.removesuffix(".json")
         with _upload_job_lock(meta_path.parent.name, filename, blocking=False) as acquired:
             if not acquired or not meta_path.exists():

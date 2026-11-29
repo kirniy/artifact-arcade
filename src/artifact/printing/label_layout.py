@@ -1357,34 +1357,9 @@ class LabelLayoutEngine:
         Returns:
             TSPL command bytes ready to send to printer
         """
-        width, height = img.size
+        from artifact.printing.raster import pack_1bit_raster
 
-        # Ensure width is multiple of 8 for byte alignment
-        if width % 8 != 0:
-            from PIL import Image
-            new_width = (width // 8 + 1) * 8
-            new_img = Image.new('1', (new_width, height), 1)  # White background
-            new_img.paste(img, (0, 0))
-            img = new_img
-            width = new_width
-
-        width_bytes = width // 8
-
-        # Build bitmap data with TSPL polarity (inverted: 1=white, 0=black)
-        bitmap_data = []
-        for y in range(height):
-            for xb in range(width_bytes):
-                byte_val = 0
-                for bit in range(8):
-                    x = xb * 8 + bit
-                    if x < img.width:
-                        pixel = img.getpixel((x, y))
-                        if pixel == 0:  # Black pixel in PIL
-                            byte_val |= (0x80 >> bit)
-                # CRITICAL: XOR with 0xFF to invert for TSPL polarity
-                # In TSPL bitmap: bit=1 means NO PRINT (white), bit=0 means PRINT (black)
-                byte_val = byte_val ^ 0xFF
-                bitmap_data.append(byte_val)
+        bitmap_data, width_bytes, height = pack_1bit_raster(img, tspl_polarity=True)
 
         # Build TSPL command sequence
         commands = []
@@ -1400,7 +1375,7 @@ class LabelLayoutEngine:
         # mode 0 = OVERWRITE
         bitmap_header = f"BITMAP 0,0,{width_bytes},{height},0,".encode()
         commands.append(bitmap_header)
-        commands.append(bytes(bitmap_data))
+        commands.append(bitmap_data)
         commands.append(b"\r\n")
 
         # Print command: PRINT copies, pages
@@ -1417,34 +1392,9 @@ class LabelLayoutEngine:
         Returns:
             ESC/POS command bytes
         """
-        width, height = img.size
+        from artifact.printing.raster import pack_1bit_raster
 
-        # Ensure width is multiple of 8
-        if width % 8 != 0:
-            from PIL import Image
-            new_width = (width // 8 + 1) * 8
-            new_img = Image.new('1', (new_width, height), 1)
-            new_img.paste(img, (0, 0))
-            img = new_img
-            width = new_width
-
-        bytes_per_line = width // 8
-
-        # Build raster data
-        raster_data = []
-
-        for y in range(height):
-            line_data = []
-            for x_byte in range(bytes_per_line):
-                byte_val = 0
-                for bit in range(8):
-                    x = x_byte * 8 + bit
-                    if x < img.width:
-                        pixel = img.getpixel((x, y))
-                        if pixel == 0:  # Black pixel
-                            byte_val |= (0x80 >> bit)
-                line_data.append(byte_val)
-            raster_data.extend(line_data)
+        raster_data, bytes_per_line, height = pack_1bit_raster(img, tspl_polarity=False)
 
         # Build command: GS v 0 m xL xH yL yH data
         GS = b'\x1d'
@@ -1461,7 +1411,7 @@ class LabelLayoutEngine:
         commands.append(b'\x00')  # m = normal mode
         commands.append(bytes([bytes_per_line & 0xFF, (bytes_per_line >> 8) & 0xFF]))
         commands.append(bytes([height & 0xFF, (height >> 8) & 0xFF]))
-        commands.append(bytes(raster_data))
+        commands.append(raster_data)
 
         # Feed past the label gap
         commands.append(b'\x1b\x64\x04')  # ESC d 4 - Feed 4 lines

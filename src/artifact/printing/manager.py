@@ -321,7 +321,7 @@ class PrintManager:
 
     def handle_print_start(self, event: Event) -> None:
         """Queue a print job from an event."""
-        data = event.data if isinstance(event.data, dict) else {}
+        data = dict(event.data) if isinstance(event.data, dict) else {}
         job_key = self._claim_print_job(data)
         if job_key is False:
             return
@@ -334,11 +334,12 @@ class PrintManager:
 
     async def queue_print(self, data: Dict[str, Any]) -> None:
         """Queue a print job directly (async version)."""
-        job_key = self._claim_print_job(data)
+        job_data = dict(data)
+        job_key = self._claim_print_job(job_data)
         if job_key is False:
             return
         try:
-            await self._queue.put(data)
+            await self._queue.put(job_data)
         except Exception:
             self._release_print_job(job_key)
             raise
@@ -346,11 +347,12 @@ class PrintManager:
 
     def queue_print_sync(self, data: Dict[str, Any]) -> bool:
         """Queue a print job synchronously. Returns True if successful."""
-        job_key = self._claim_print_job(data)
+        job_data = dict(data)
+        job_key = self._claim_print_job(job_data)
         if job_key is False:
             return True
         try:
-            self._queue.put_nowait(data)
+            self._queue.put_nowait(job_data)
             logger.info("Queued print job (sync)")
             return True
         except Exception as exc:

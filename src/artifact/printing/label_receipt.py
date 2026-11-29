@@ -209,26 +209,6 @@ class LabelReceiptGenerator:
         now = self._parse_timestamp(data)
         return now.strftime("%d.%m.%Y %H:%M")
 
-    def _calculate_image_height(self, image_data: bytes, target_width: int) -> int:
-        """Calculate image height at target width, maintaining aspect ratio."""
-        try:
-            from PIL import Image
-            img = Image.open(BytesIO(image_data))
-            aspect = img.height / img.width
-            return int(target_width * aspect)
-        except Exception:
-            return target_width  # Assume square if can't determine
-
-    def _estimate_text_height(self, text: str, size: TextSize) -> int:
-        """Estimate text height in pixels."""
-        # Font sizes from TextSize enum
-        font_size = size.value
-        line_height = font_size + 4
-        # Rough estimate of lines based on average char width
-        chars_per_line = max(1, (LABEL_WIDTH_PX - 32) // (font_size // 2))
-        num_lines = max(1, (len(text) + chars_per_line - 1) // chars_per_line)
-        return num_lines * line_height
-
     def _get_adaptive_text_size(self, text: str, has_image: bool = True) -> TextSize:
         """Pick font size based on text length to ensure ALL text fits.
 
@@ -270,25 +250,6 @@ class LabelReceiptGenerator:
             return int(base_width * 0.70)  # 30% smaller
         else:
             return int(base_width * 0.55)  # 45% smaller for long text
-
-    def _add_icon_title(
-        self,
-        layout: LabelLayout,
-        title: str,
-        icon: str = "star",
-        size: TextSize = TextSize.LARGE,
-    ) -> None:
-        """Add a title with decorative icons.
-
-        Args:
-            layout: The layout to add to
-            title: Main title text
-            icon: Icon name from FA_ICONS (e.g., "fire", "star", "gift")
-            size: Text size for the title
-        """
-        # Add icon above title
-        layout.add_icon(icon, size=28)
-        layout.add_text(title, size=size, bold=True)
 
     def _create_header(self, layout: LabelLayout, title: str, style: str = "standard", icon: str = None) -> None:
         """Add stylish header with title.

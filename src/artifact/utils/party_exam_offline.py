@@ -28,6 +28,7 @@ MOSCOW = ZoneInfo("Europe/Moscow")
 NIGHTS = ("2026-09-18", "2026-09-19")
 SCHEME = "exam-offline-v1"
 DOMAIN = b"party-exam-offline-v1\0"
+MAX_DEFER_DELAY_SEC = 120
 
 
 def private_root() -> Path:
@@ -47,6 +48,8 @@ def night_for_timestamp(timestamp: float) -> str:
 def encode_token(number: int, timestamp: int, device_id: str, secret: str) -> str:
     if not device_id or len(secret) < 16:
         raise ValueError("OFFLINE_SIGNING_NOT_CONFIGURED")
+    if not (0 <= number < 2**32 and 0 <= timestamp < 2**32):
+        raise ValueError("INVALID_OFFLINE_TOKEN_FIELDS")
     body = struct.pack(">II", number, timestamp)
     signature = hmac.new(
         secret.encode(), DOMAIN + device_id.encode() + b"\0" + body, hashlib.sha256
@@ -221,10 +224,15 @@ class OfflineCards:
         return recovered
 
     def due(self, limit: int = 20, *, now: float | None = None) -> list[dict]:
+        current_now = time.time() if now is None else now
+        # Guard against backward NTP/clock jumps stranding jobs deferred under a future wall clock.
+        max_valid_next_attempt = current_now + MAX_DEFER_DELAY_SEC
         with self.connect() as db:
             rows = db.execute(
-                "SELECT * FROM jobs WHERE synced_at IS NULL AND portrait_path IS NOT NULL AND next_attempt_at<=? ORDER BY next_attempt_at,issued_at,student_number LIMIT ?",
-                (time.time() if now is None else now, limit),
+                "SELECT * FROM jobs WHERE synced_at IS NULL AND portrait_path IS NOT NULL "
+                "AND (next_attempt_at<=? OR next_attempt_at>?) "
+                "ORDER BY next_attempt_at,issued_at,student_number LIMIT ?",
+                (current_now, max_valid_next_attempt, limit),
             ).fetchall()
             return [dict(row) for row in rows]
 
@@ -239,7 +247,7 @@ class OfflineCards:
 
     def defer(self, job: dict, error: Exception) -> None:
         attempts = job["attempts"] + 1
-        delay = min(120, 5 * 2**min(attempts - 1, 5))
+        delay = min(MAX_DEFER_DELAY_SEC, 5 * 2**min(attempts - 1, 5))
         with self.connect() as db:
             db.execute("UPDATE jobs SET attempts=?,next_attempt_at=?,last_error=? WHERE job_id=?",
                        (attempts, time.time() + delay, type(error).__name__, job["job_id"]))

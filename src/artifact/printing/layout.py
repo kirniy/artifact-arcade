@@ -482,35 +482,13 @@ class LayoutEngine:
 
     def _image_to_raster(self, img, alignment: Alignment) -> bytes:
         """Convert PIL Image to ESC/POS raster commands."""
-        width, height = img.size
+        from artifact.printing.raster import pack_1bit_raster
 
-        # Ensure width is multiple of 8
-        if width % 8 != 0:
-            from PIL import Image
-            new_width = (width // 8 + 1) * 8
-            new_img = Image.new('1', (new_width, height), 1)  # White background
-            offset = (new_width - width) // 2 if alignment == Alignment.CENTER else 0
-            new_img.paste(img, (offset, 0))
-            img = new_img
-            width = new_width
-
-        bytes_per_line = width // 8
-
-        # Build raster data
-        raster_data = []
-
-        for y in range(height):
-            line_data = []
-            for x_byte in range(bytes_per_line):
-                byte_val = 0
-                for bit in range(8):
-                    x = x_byte * 8 + bit
-                    if x < img.width:
-                        pixel = img.getpixel((x, y))
-                        if pixel == 0:  # Black pixel
-                            byte_val |= (0x80 >> bit)
-                line_data.append(byte_val)
-            raster_data.extend(line_data)
+        raster_data, bytes_per_line, height = pack_1bit_raster(
+            img,
+            tspl_polarity=False,
+            center_pad=(alignment == Alignment.CENTER),
+        )
 
         # GS v 0 - Print raster bit image
         # Format: GS v 0 m xL xH yL yH data
@@ -521,7 +499,7 @@ class LayoutEngine:
         commands.append(b'\x00')  # m = normal
         commands.append(bytes([bytes_per_line & 0xFF, (bytes_per_line >> 8) & 0xFF]))
         commands.append(bytes([height & 0xFF, (height >> 8) & 0xFF]))
-        commands.append(bytes(raster_data))
+        commands.append(raster_data)
 
         return b''.join(commands)
 

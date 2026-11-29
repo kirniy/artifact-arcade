@@ -84,8 +84,9 @@ class EventFeed:
             if isinstance(saved, dict) and saved.get("version") == 1 and isinstance(saved.get("events"), list):
                 # Validate cached values so a damaged file cannot crash the menu.
                 for event in saved["events"]:
+                    if not isinstance(event, dict) or not isinstance(event.get("vse_svoi"), bool):
+                        raise ValueError("Invalid cached event entry")
                     datetime.strptime(event["date"], "%Y-%m-%d")
-                    assert isinstance(event["vse_svoi"], bool)
                 self._events = saved["events"]
         except (OSError, ValueError, KeyError, TypeError, AssertionError):
             pass

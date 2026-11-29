@@ -179,28 +179,13 @@ class PhotoboothRollReceiptGenerator:
 
     def image_to_escpos(self, image: Image.Image) -> bytes:
         """Convert a rendered receipt image to ESC/POS raster commands."""
+        from artifact.printing.raster import pack_1bit_raster
+
         mono = image.convert("L")
         mono = ImageOps.autocontrast(mono)
         mono = mono.convert("1", dither=Image.Dither.FLOYDSTEINBERG)
 
-        width, height = mono.size
-        if width % 8:
-            padded = Image.new("1", (((width + 7) // 8) * 8, height), 1)
-            padded.paste(mono, (0, 0))
-            mono = padded
-            width = mono.width
-
-        bytes_per_line = width // 8
-        raster = bytearray()
-        pixels = mono.load()
-        for y in range(height):
-            for x_byte in range(bytes_per_line):
-                value = 0
-                for bit in range(8):
-                    x = x_byte * 8 + bit
-                    if pixels[x, y] == 0:
-                        value |= 0x80 >> bit
-                raster.append(value)
+        raster, bytes_per_line, height = pack_1bit_raster(mono, tspl_polarity=False)
 
         commands = bytearray()
         commands += b"\x1b@"
@@ -216,10 +201,15 @@ class PhotoboothRollReceiptGenerator:
     def _parse_timestamp(self, data: dict[str, Any]) -> datetime:
         value = data.get("timestamp") or data.get("date")
         if isinstance(value, datetime):
+            if value.tzinfo is None:
+                value = value.replace(tzinfo=MOSCOW_TZ)
             return value.astimezone(MOSCOW_TZ)
         if isinstance(value, str):
             try:
-                return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(MOSCOW_TZ)
+                parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=MOSCOW_TZ)
+                return parsed.astimezone(MOSCOW_TZ)
             except Exception:
                 pass
         return datetime.now(MOSCOW_TZ)
@@ -243,8 +233,10 @@ class PhotoboothRollReceiptGenerator:
         raise ValueError("photobooth print job has no printable image")
 
     def _fit_photo(self, image: Image.Image, *, width: int) -> Image.Image:
+        if width <= 0 or image.width <= 0 or image.height <= 0:
+            raise ValueError("photo dimensions must be positive")
         aspect = image.height / image.width
-        height = int(width * aspect)
+        height = max(1, int(width * aspect))
         return image.resize((width, height), Image.Resampling.LANCZOS)
 
     def _make_qr(self, size: int) -> Image.Image:

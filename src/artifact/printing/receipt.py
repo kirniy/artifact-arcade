@@ -182,9 +182,6 @@ class ReceiptGenerator:
         except Exception:
             return raw
 
-    def _add_body_text(self, layout: ReceiptLayout, text: str, size: TextSize = TextSize.SMALL) -> None:
-        layout.add_text(text, alignment=Alignment.LEFT, size=size)
-
     def _add_kv(self, layout: ReceiptLayout, label: str, value: str) -> None:
         layout.add_text(f"{label}: {value}", alignment=Alignment.LEFT, size=TextSize.SMALL)
 
