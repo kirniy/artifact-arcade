@@ -179,28 +179,13 @@ class PhotoboothRollReceiptGenerator:
 
     def image_to_escpos(self, image: Image.Image) -> bytes:
         """Convert a rendered receipt image to ESC/POS raster commands."""
+        from artifact.printing.raster import pack_1bit_raster
+
         mono = image.convert("L")
         mono = ImageOps.autocontrast(mono)
         mono = mono.convert("1", dither=Image.Dither.FLOYDSTEINBERG)
 
-        width, height = mono.size
-        if width % 8:
-            padded = Image.new("1", (((width + 7) // 8) * 8, height), 1)
-            padded.paste(mono, (0, 0))
-            mono = padded
-            width = mono.width
-
-        bytes_per_line = width // 8
-        raster = bytearray()
-        pixels = mono.load()
-        for y in range(height):
-            for x_byte in range(bytes_per_line):
-                value = 0
-                for bit in range(8):
-                    x = x_byte * 8 + bit
-                    if pixels[x, y] == 0:
-                        value |= 0x80 >> bit
-                raster.append(value)
+        raster, bytes_per_line, height = pack_1bit_raster(mono, tspl_polarity=False)
 
         commands = bytearray()
         commands += b"\x1b@"

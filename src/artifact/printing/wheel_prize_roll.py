@@ -747,22 +747,14 @@ class WheelPrizeRollReceiptGenerator:
 
     def image_to_escpos(self, image: Image.Image) -> bytes:
         """Convert the final 576px receipt into RP80 ESC/POS raster bytes."""
+        from artifact.printing.raster import pack_1bit_raster
+
         if image.width != self.paper_width_px:
             raise ValueError("wheel prize receipt must be exactly 576px wide")
 
         mono = ImageOps.autocontrast(image.convert("L"))
         mono = mono.convert("1", dither=Image.Dither.FLOYDSTEINBERG)
-        width, height = mono.size
-        bytes_per_line = width // 8
-        pixels = mono.load()
-        raster = bytearray()
-        for row in range(height):
-            for x_byte in range(bytes_per_line):
-                value = 0
-                for bit in range(8):
-                    if pixels[x_byte * 8 + bit, row] == 0:
-                        value |= 0x80 >> bit
-                raster.append(value)
+        raster, bytes_per_line, height = pack_1bit_raster(mono, tspl_polarity=False)
 
         commands = bytearray(b"\x1b@\x1b3\x18\x1dv0\x00")
         commands += bytes([bytes_per_line & 0xFF, (bytes_per_line >> 8) & 0xFF])
