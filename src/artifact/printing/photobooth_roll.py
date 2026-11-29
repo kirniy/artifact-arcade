@@ -201,10 +201,15 @@ class PhotoboothRollReceiptGenerator:
     def _parse_timestamp(self, data: dict[str, Any]) -> datetime:
         value = data.get("timestamp") or data.get("date")
         if isinstance(value, datetime):
+            if value.tzinfo is None:
+                value = value.replace(tzinfo=MOSCOW_TZ)
             return value.astimezone(MOSCOW_TZ)
         if isinstance(value, str):
             try:
-                return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(MOSCOW_TZ)
+                parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=MOSCOW_TZ)
+                return parsed.astimezone(MOSCOW_TZ)
             except Exception:
                 pass
         return datetime.now(MOSCOW_TZ)
@@ -228,8 +233,10 @@ class PhotoboothRollReceiptGenerator:
         raise ValueError("photobooth print job has no printable image")
 
     def _fit_photo(self, image: Image.Image, *, width: int) -> Image.Image:
+        if width <= 0 or image.width <= 0 or image.height <= 0:
+            raise ValueError("photo dimensions must be positive")
         aspect = image.height / image.width
-        height = int(width * aspect)
+        height = max(1, int(width * aspect))
         return image.resize((width, height), Image.Resampling.LANCZOS)
 
     def _make_qr(self, size: int) -> Image.Image:

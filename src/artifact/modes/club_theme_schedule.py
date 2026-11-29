@@ -9,7 +9,7 @@ END = datetime(2026, 9, 20, 7, tzinfo=MOSCOW)
 
 
 def scheduled_theme(now=None):
-    schedule = os.getenv('ARTIFACT_CLUB_THEME_SCHEDULE', '').lower()
+    schedule = os.getenv('ARTIFACT_CLUB_THEME_SCHEDULE', '').strip().lower()
     if schedule == 'mean-girls-2026':
         now = datetime.now(MOSCOW) if now is None else now
         if now.tzinfo is None:
