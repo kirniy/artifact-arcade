@@ -2195,33 +2195,6 @@ class RotatingIdleAnimation:
             self._camera_frame = frame
             self._camera = True  # Mark as active
 
-    def _resize_camera_fill(self, frame: NDArray[np.uint8]) -> NDArray[np.uint8]:
-        """Resize camera frame to 128x128 using CROP-TO-FILL (no black bars)."""
-        if frame.shape[0] == 128 and frame.shape[1] == 128:
-            return frame
-
-        h, w = frame.shape[:2]
-
-        # Calculate scale factor to FILL 128x128 (crop excess, no black bars)
-        scale = max(128 / w, 128 / h)
-        new_w = int(w * scale)
-        new_h = int(h * scale)
-
-        # Calculate crop offset (center crop)
-        crop_x = (new_w - 128) // 2
-        crop_y = (new_h - 128) // 2
-
-        # Resize with crop-to-fill
-        new_frame = np.zeros((128, 128, 3), dtype=np.uint8)
-        for y in range(128):
-            for x in range(128):
-                src_x = (x + crop_x) / scale
-                src_y = (y + crop_y) / scale
-                sx = max(0, min(int(src_x), w - 1))
-                sy = max(0, min(int(src_y), h - 1))
-                new_frame[y, x] = frame[sy, sx]
-        return new_frame
-
     # =========================================================================
     # MAIN DISPLAY RENDERING - Efficient pygame-style drawing
     # =========================================================================

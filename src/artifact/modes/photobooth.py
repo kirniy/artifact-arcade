@@ -371,23 +371,6 @@ class PhotoboothMode(BaseMode):
             self._logo_rgba = None
             self._theme_reference_images = []
 
-    def _blit_logo(self, buffer: NDArray[np.uint8], x: int, y: int) -> None:
-        """Blit RGBA logo onto buffer with alpha compositing."""
-        if self._logo_rgba is None:
-            return
-        h, w = self._logo_rgba.shape[:2]
-        # Clip to buffer bounds
-        y1, y2 = max(0, y), min(128, y + h)
-        x1, x2 = max(0, x), min(128, x + w)
-        sy, sx = y1 - y, x1 - x
-        alpha = (
-            self._logo_rgba[sy : sy + (y2 - y1), sx : sx + (x2 - x1), 3:4].astype(np.float32)
-            / 255.0
-        )
-        rgb = self._logo_rgba[sy : sy + (y2 - y1), sx : sx + (x2 - x1), :3].astype(np.float32)
-        bg = buffer[y1:y2, x1:x2].astype(np.float32)
-        buffer[y1:y2, x1:x2] = (rgb * alpha + bg * (1.0 - alpha)).astype(np.uint8)
-
     def on_enter(self) -> None:
         """Initialize mode."""
         self._state = PhotoboothState()
