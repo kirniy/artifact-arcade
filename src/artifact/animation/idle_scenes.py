@@ -24,6 +24,7 @@ from typing import Dict, List, Tuple, Optional
 from dataclasses import dataclass
 from enum import Enum, auto
 from pathlib import Path
+from functools import lru_cache
 import math
 import os
 import random
@@ -77,6 +78,207 @@ def _get_current_theme():
     from artifact.modes.photobooth_themes import get_current_theme
 
     return get_current_theme()
+
+
+@lru_cache(maxsize=16)
+def _stretch_128_indices(h: int, w: int) -> Tuple[NDArray[np.intp], NDArray[np.intp]]:
+    sy = np.minimum((np.arange(128, dtype=np.float64) * h / 128.0).astype(np.intp), h - 1)
+    sx = np.minimum((np.arange(128, dtype=np.float64) * w / 128.0).astype(np.intp), w - 1)
+    return sy, sx
+
+
+def _resize_stretch_128(frame: NDArray[np.uint8]) -> NDArray[np.uint8]:
+    """Vectorized nearest-neighbor stretch to 128x128 (pixel-exact to legacy loops)."""
+    h, w = frame.shape[:2]
+    if h == 128 and w == 128:
+        return frame
+    sy, sx = _stretch_128_indices(h, w)
+    return frame[sy][:, sx]
+
+
+@lru_cache(maxsize=16)
+def _crop_fill_128_indices(h: int, w: int) -> Tuple[NDArray[np.intp], NDArray[np.intp]]:
+    scale = max(128.0 / w, 128.0 / h)
+    crop_x = (int(w * scale) - 128) // 2
+    crop_y = (int(h * scale) - 128) // 2
+    sx = np.clip(((np.arange(128, dtype=np.float64) + crop_x) / scale).astype(np.intp), 0, w - 1)
+    sy = np.clip(((np.arange(128, dtype=np.float64) + crop_y) / scale).astype(np.intp), 0, h - 1)
+    return sy, sx
+
+
+def _resize_crop_fill_128(frame: NDArray[np.uint8]) -> NDArray[np.uint8]:
+    """Vectorized center-crop-to-fill resize to 128x128 (pixel-exact to legacy loop)."""
+    h, w = frame.shape[:2]
+    if h == 128 and w == 128:
+        return frame
+    sy, sx = _crop_fill_128_indices(h, w)
+    return frame[sy][:, sx]
+
+
+def _build_fire_lut() -> NDArray[np.uint8]:
+    """256-entry RGB LUT matching _render_fireplace color mapping bit-for-bit."""
+    lut = np.zeros((256, 3), dtype=np.uint8)
+    for h in range(31, 256):
+        if h > 180:
+            lut[h] = (255, 200 + min(55, (h - 180) * 2), min(100, h - 180))
+        elif h > 120:
+            lut[h] = (255, min(200, (h - 60) * 2), 0)
+        elif h > 50:
+            lut[h] = (min(255, h * 3), min(100, h), 0)
+        else:
+            lut[h] = (h * 2, 0, 0)
+    return lut
+
+
+def _build_snowfall_sky() -> NDArray[np.uint8]:
+    """Precomputed 128x1x3 night sky gradient for _render_snowfall."""
+    sky = np.empty((128, 1, 3), dtype=np.uint8)
+    sky[:, 0, 0] = 5
+    sky[:, 0, 1] = 5
+    sky[:, 0, 2] = (20.0 + np.arange(128, dtype=np.float64) * 0.2).astype(np.uint8)
+    return sky
+
+
+def _build_entrance_tables() -> dict:
+    """Precompute static layers and index maps for _render_vnvnc_entrance."""
+    base_top = np.zeros((100, 128, 3), dtype=np.uint8)
+
+    # Sky gradient (y = 0..59)
+    ys_sky = np.arange(60, dtype=np.float64) / 60.0
+    base_top[:60, :, 0] = (40.0 + 30.0 * ys_sky).astype(np.uint8)[:, None]
+    base_top[:60, :, 1] = (30.0 + 20.0 * ys_sky).astype(np.uint8)[:, None]
+    base_top[:60, :, 2] = (50.0 + 30.0 * ys_sky).astype(np.uint8)[:, None]
+
+    # Building facade (y = 20..99)
+    base_top[20:100, :25] = (180, 160, 130)
+    base_top[20:100, 25:103] = (160, 145, 115)
+    base_top[20:100, 103:] = (180, 160, 130)
+
+    # Greek columns (y = 25..94)
+    col_x_l = np.arange(10, 22)
+    shade_l = (200 - np.abs(col_x_l - 16) * 10).astype(np.uint8)
+    base_top[25:95, 10:22, 0] = shade_l[None, :]
+    base_top[25:95, 10:22, 1] = (shade_l - 10)[None, :]
+    base_top[25:95, 10:22, 2] = (shade_l - 20)[None, :]
+
+    col_x_r = np.arange(106, 118)
+    shade_r = (200 - np.abs(col_x_r - 112) * 10).astype(np.uint8)
+    base_top[25:95, 106:118, 0] = shade_r[None, :]
+    base_top[25:95, 106:118, 1] = (shade_r - 10)[None, :]
+    base_top[25:95, 106:118, 2] = (shade_r - 20)[None, :]
+
+    # Column capitals (y = 22..26)
+    base_top[22:27, 8:24] = (220, 210, 190)
+    base_top[22:27, 104:120] = (220, 210, 190)
+
+    # Dark archway (y = 35..94) — disjoint from wreaths/bows
+    for y in range(35, 95):
+        arch_width = int(20 + 15 * (1 - ((y - 35) / 60) ** 2))
+        x0 = max(0, 64 - arch_width)
+        x1 = min(128, 64 + arch_width)
+        base_top[y, x0:x1] = (30, 25, 20)
+
+    # Arch frame (y = 33..94)
+    for y in range(33, 95):
+        arch_width = int(22 + 15 * (1 - ((max(35, y) - 35) / 60) ** 2))
+        if 64 - arch_width - 3 >= 0:
+            base_top[y, 64 - arch_width - 2] = (80, 70, 50)
+            base_top[y, 64 - arch_width - 1] = (100, 90, 70)
+        if 64 + arch_width + 3 < 128:
+            base_top[y, 64 + arch_width + 1] = (100, 90, 70)
+            base_top[y, 64 + arch_width + 2] = (80, 70, 50)
+
+    # Wreath coordinates (deduplicated last-write-wins for order-independent indexing)
+    def _wreath_coords(cx: int):
+        pts: dict[tuple[int, int], float] = {}
+        for angle in range(0, 360, 15):
+            rad = math.radians(angle)
+            ca, sa = math.cos(rad), math.sin(rad)
+            for r in range(6, 10):
+                wx = int(cx + r * ca)
+                wy = int(45 + r * sa)
+                if 0 <= wx < 128 and 0 <= wy < 128:
+                    pts[(wy, wx)] = angle * 0.1
+        ys = np.array([k[0] for k in pts], dtype=np.intp)
+        xs = np.array([k[1] for k in pts], dtype=np.intp)
+        ang = np.array(list(pts.values()), dtype=np.float64)
+        return ys, xs, ang
+
+    wl_ys, wl_xs, wl_ang = _wreath_coords(16)
+    wr_ys, wr_xs, wr_ang = _wreath_coords(112)
+
+    # Red bows
+    bow_pts = [
+        (53 + dy, cx + dx)
+        for cx in (16, 112)
+        for dy in range(-2, 3)
+        for dx in range(-3, 4)
+        if abs(dx) + abs(dy) < 4
+    ]
+    bow_ys = np.array([p[0] for p in bow_pts], dtype=np.intp)
+    bow_xs = np.array([p[1] for p in bow_pts], dtype=np.intp)
+
+    # Golden doorway glow geometry (contiguous bounding box y=40..94, x=39..88)
+    glow_box_factor = np.zeros((55, 50), dtype=np.float64)
+    for y in range(40, 95):
+        gw = int(15 + 10 * ((y - 40) / 55))
+        for x in range(max(0, 64 - gw), min(128, 64 + gw)):
+            glow_box_factor[y - 40, x - 39] = 1.0 - abs(x - 64) / gw
+
+    # Static red carpet (y=90..99 overlay) and full ground (y=100..127 carpet + cobblestone)
+    ct_ys: list[int] = []
+    ct_xs: list[int] = []
+    ct_rgb: list[tuple[int, int, int]] = []
+    ground = np.zeros((28, 128, 3), dtype=np.uint8)
+    shades = np.array([(100, 95, 90), (90, 85, 80), (110, 105, 100)], dtype=np.uint8)
+    gy_grid, gx_grid = np.mgrid[100:128, 0:128]
+    stone_idx = ((gx_grid // 5) + (gy_grid // 4)) % 3
+    ground[:] = shades[stone_idx]
+
+    for y in range(90, 128):
+        cw = int(10 + (y - 90) * 0.4)
+        x0 = max(0, 64 - cw)
+        x1 = min(128, 64 + cw)
+        if y < 100:
+            for x in range(x0, x1):
+                if x == 64 - cw or x == 64 + cw - 1:
+                    rgb = (200, 170, 80)
+                else:
+                    rgb = (150 + int(20 * math.sin(y * 0.5 + x * 0.1)), 20, 30)
+                ct_ys.append(y)
+                ct_xs.append(x)
+                ct_rgb.append(rgb)
+        else:
+            row = y - 100
+            for x in range(x0, x1):
+                ground[row, x] = (150 + int(20 * math.sin(y * 0.5 + x * 0.1)), 20, 30)
+            if 64 - cw >= 0:
+                ground[row, 64 - cw] = (200, 170, 80)
+            if 64 + cw - 1 < 128:
+                ground[row, 64 + cw - 1] = (200, 170, 80)
+
+    return {
+        "base_top": base_top,
+        "wl_ys": wl_ys,
+        "wl_xs": wl_xs,
+        "wl_ang": wl_ang,
+        "wr_ys": wr_ys,
+        "wr_xs": wr_xs,
+        "wr_ang": wr_ang,
+        "bow_ys": bow_ys,
+        "bow_xs": bow_xs,
+        "glow_box_factor": glow_box_factor,
+        "ct_ys": np.array(ct_ys, dtype=np.intp),
+        "ct_xs": np.array(ct_xs, dtype=np.intp),
+        "ct_rgb": np.array(ct_rgb, dtype=np.uint8),
+        "ground": ground,
+    }
+
+
+_FIRE_LUT = _build_fire_lut()
+_SNOWFALL_SKY = _build_snowfall_sky()
+_ENTRANCE_TABLES = _build_entrance_tables()
+_NEON_RING_TRIG = tuple((math.cos(math.radians(a)), math.sin(math.radians(a))) for a in range(0, 360, 4))
 
 
 class IdleScene(Enum):
@@ -2071,161 +2273,58 @@ class RotatingIdleAnimation:
     def _render_vnvnc_entrance(self, buffer: NDArray[np.uint8]) -> None:
         """Render grand VNVNC entrance - neon sign, red carpet, golden doorway."""
         t = self.state.scene_time / 1000
+        tbl = _ENTRANCE_TABLES
 
-        # === SKY / BACKGROUND ===
-        # Warm evening gradient
-        for y in range(60):
-            tt = y / 60
-            r = int(40 + 30 * tt)
-            g = int(30 + 20 * tt)
-            b = int(50 + 30 * tt)
-            buffer[y, :] = (r, g, b)
+        # === STATIC SKY + FACADE + COLUMNS + CAPITALS + ARCHWAY + ARCH FRAME ===
+        buffer[:100] = tbl["base_top"]
 
-        # === BUILDING FACADE ===
-        # Cream/beige building walls
-        for y in range(20, 100):
-            for x in range(128):
-                # Left column area
-                if x < 25 or x > 102:
-                    buffer[y, x] = (180, 160, 130)  # Beige stone
-                # Main wall
-                elif 25 <= x <= 102:
-                    buffer[y, x] = (160, 145, 115)  # Slightly darker
-
-        # === COLUMNS (Greek style) ===
-        # Left column
-        for y in range(25, 95):
-            for x in range(10, 22):
-                dist = abs(x - 16)
-                shade = int(200 - dist * 10)
-                buffer[y, x] = (shade, shade - 10, shade - 20)
-        # Right column
-        for y in range(25, 95):
-            for x in range(106, 118):
-                dist = abs(x - 112)
-                shade = int(200 - dist * 10)
-                buffer[y, x] = (shade, shade - 10, shade - 20)
-
-        # Column tops (capitals)
-        for x in range(8, 24):
-            for y in range(22, 27):
-                buffer[y, x] = (220, 210, 190)
-        for x in range(104, 120):
-            for y in range(22, 27):
-                buffer[y, x] = (220, 210, 190)
-
-        # === CHRISTMAS WREATHS on columns ===
-        # Left wreath
+        # === CHRISTMAS WREATHS & BOWS on columns (vectorized) ===
         wreath_pulse = 0.8 + 0.2 * math.sin(t * 2)
-        for angle in range(0, 360, 15):
-            rad = math.radians(angle)
-            for r in range(6, 10):
-                wx = int(16 + r * math.cos(rad))
-                wy = int(45 + r * math.sin(rad))
-                if 0 <= wx < 128 and 0 <= wy < 128:
-                    green = int((100 + 50 * math.sin(angle * 0.1 + t)) * wreath_pulse)
-                    buffer[wy, wx] = (30, max(80, min(200, green)), 30)
-        # Red bow
-        for dy in range(-2, 3):
-            for dx in range(-3, 4):
-                if abs(dx) + abs(dy) < 4:
-                    buffer[53 + dy, 16 + dx] = (200, 50, 50)
+        green_l = np.clip(
+            ((100.0 + 50.0 * np.sin(tbl["wl_ang"] + t)) * wreath_pulse).astype(np.int32),
+            80,
+            200,
+        ).astype(np.uint8)
+        buffer[tbl["wl_ys"], tbl["wl_xs"], 0] = 30
+        buffer[tbl["wl_ys"], tbl["wl_xs"], 1] = green_l
+        buffer[tbl["wl_ys"], tbl["wl_xs"], 2] = 30
 
-        # Right wreath
-        for angle in range(0, 360, 15):
-            rad = math.radians(angle)
-            for r in range(6, 10):
-                wx = int(112 + r * math.cos(rad))
-                wy = int(45 + r * math.sin(rad))
-                if 0 <= wx < 128 and 0 <= wy < 128:
-                    green = int((100 + 50 * math.sin(angle * 0.1 + t + 1)) * wreath_pulse)
-                    buffer[wy, wx] = (30, max(80, min(200, green)), 30)
-        for dy in range(-2, 3):
-            for dx in range(-3, 4):
-                if abs(dx) + abs(dy) < 4:
-                    buffer[53 + dy, 112 + dx] = (200, 50, 50)
+        green_r = np.clip(
+            ((100.0 + 50.0 * np.sin(tbl["wr_ang"] + t + 1.0)) * wreath_pulse).astype(np.int32),
+            80,
+            200,
+        ).astype(np.uint8)
+        buffer[tbl["wr_ys"], tbl["wr_xs"], 0] = 30
+        buffer[tbl["wr_ys"], tbl["wr_xs"], 1] = green_r
+        buffer[tbl["wr_ys"], tbl["wr_xs"], 2] = 30
 
-        # === ARCH / DOORWAY ===
-        # Dark archway
-        for y in range(35, 95):
-            arch_width = int(20 + 15 * (1 - ((y - 35) / 60) ** 2))
-            for x in range(64 - arch_width, 64 + arch_width):
-                if 0 <= x < 128:
-                    buffer[y, x] = (30, 25, 20)
+        buffer[tbl["bow_ys"], tbl["bow_xs"]] = (200, 50, 50)
 
-        # Arch frame (ornate)
-        for y in range(33, 95):
-            arch_width = int(22 + 15 * (1 - ((max(35, y) - 35) / 60) ** 2))
-            # Left frame
-            if 64 - arch_width - 3 >= 0:
-                buffer[y, 64 - arch_width - 2] = (80, 70, 50)
-                buffer[y, 64 - arch_width - 1] = (100, 90, 70)
-            # Right frame
-            if 64 + arch_width + 3 < 128:
-                buffer[y, 64 + arch_width + 1] = (100, 90, 70)
-                buffer[y, 64 + arch_width + 2] = (80, 70, 50)
-
-        # === GOLDEN LIGHT from doorway ===
+        # === GOLDEN LIGHT from doorway (contiguous slice, float64 bit-exact) ===
         glow_intensity = 0.7 + 0.3 * math.sin(t * 1.5)
-        for y in range(40, 95):
-            glow_width = int(15 + 10 * ((y - 40) / 55))
-            for x in range(64 - glow_width, 64 + glow_width):
-                if 0 <= x < 128:
-                    dist = abs(x - 64) / glow_width
-                    intensity = (1 - dist) * glow_intensity
-                    r = int(255 * intensity)
-                    g = int(200 * intensity)
-                    b = int(100 * intensity * 0.5)
-                    # Blend with existing (cast to int to avoid uint8 overflow)
-                    existing = buffer[y, x]
-                    buffer[y, x] = (
-                        min(255, int(existing[0]) + r),
-                        min(255, int(existing[1]) + g),
-                        min(255, int(existing[2]) + b),
-                    )
+        intensity = tbl["glow_box_factor"] * glow_intensity
+        region = buffer[40:95, 39:89].astype(np.int32)
+        region[:, :, 0] = np.minimum(255, region[:, :, 0] + (255.0 * intensity).astype(np.int32))
+        region[:, :, 1] = np.minimum(255, region[:, :, 1] + (200.0 * intensity).astype(np.int32))
+        region[:, :, 2] = np.minimum(255, region[:, :, 2] + (100.0 * intensity * 0.5).astype(np.int32))
+        buffer[40:95, 39:89] = region.astype(np.uint8)
 
-        # === WROUGHT IRON GATE (open) ===
-        gate_swing = 0.3 + 0.1 * math.sin(t * 0.5)  # Slightly moving
-        # Left gate panel
-        for y in range(45, 90):
-            gx = int(44 - gate_swing * 8)
-            if 0 <= gx < 128:
-                buffer[y, gx] = (40, 35, 30)
-                buffer[y, gx + 1] = (50, 45, 40)
-        # Right gate panel
-        for y in range(45, 90):
-            gx = int(84 + gate_swing * 8)
-            if 0 <= gx < 128:
-                buffer[y, gx] = (50, 45, 40)
-                buffer[y, gx - 1] = (40, 35, 30)
+        # === WROUGHT IRON GATE (open, vectorized column slices + bounds safe) ===
+        gate_swing = 0.3 + 0.1 * math.sin(t * 0.5)
+        gx_left = int(44 - gate_swing * 8)
+        if 0 <= gx_left < 128:
+            buffer[45:90, gx_left] = (40, 35, 30)
+            if gx_left + 1 < 128:
+                buffer[45:90, gx_left + 1] = (50, 45, 40)
+        gx_right = int(84 + gate_swing * 8)
+        if 0 <= gx_right < 128:
+            buffer[45:90, gx_right] = (50, 45, 40)
+            if gx_right - 1 >= 0:
+                buffer[45:90, gx_right - 1] = (40, 35, 30)
 
-        # === RED CARPET ===
-        for y in range(90, 128):
-            carpet_width = int(10 + (y - 90) * 0.4)
-            for x in range(64 - carpet_width, 64 + carpet_width):
-                if 0 <= x < 128:
-                    # Carpet texture
-                    shade = 150 + int(20 * math.sin(y * 0.5 + x * 0.1))
-                    buffer[y, x] = (shade, 20, 30)
-        # Carpet gold trim
-        for y in range(90, 128):
-            carpet_width = int(10 + (y - 90) * 0.4)
-            if 64 - carpet_width >= 0:
-                buffer[y, 64 - carpet_width] = (200, 170, 80)
-            if 64 + carpet_width - 1 < 128:
-                buffer[y, 64 + carpet_width - 1] = (200, 170, 80)
-
-        # === COBBLESTONE GROUND ===
-        for y in range(100, 128):
-            for x in range(128):
-                # Skip carpet area
-                carpet_width = int(10 + (y - 90) * 0.4)
-                if 64 - carpet_width <= x < 64 + carpet_width:
-                    continue
-                # Cobblestone pattern
-                stone = ((x // 5) + (y // 4)) % 3
-                shades = [(100, 95, 90), (90, 85, 80), (110, 105, 100)]
-                buffer[y, x] = shades[stone]
+        # === RED CARPET + GOLD TRIM + COBBLESTONE GROUND (precomputed) ===
+        buffer[tbl["ct_ys"], tbl["ct_xs"]] = tbl["ct_rgb"]
+        buffer[100:128] = tbl["ground"]
 
         # === SNOW on ground ===
         for snow in self.entrance_snow:
@@ -2244,17 +2343,15 @@ class RotatingIdleAnimation:
             dy = int(diamond["y"] + 5 * math.sin(t * 2 + diamond["phase"]))
             scale = diamond["scale"]
             sparkle = 0.7 + 0.3 * math.sin(t * 6 + diamond["phase"])
-
-            # Diamond shape (simple)
-            points = [(0, -6), (-4, 0), (0, 4), (4, 0)]  # Top, left, bottom, right
             color = (int(150 * sparkle + 100), int(200 * sparkle + 50), int(255 * sparkle))
-            # Fill diamond
             for py in range(-6, 5):
                 width = 4 - abs(py) if py < 0 else 4 - py
-                for px in range(-width, width + 1):
-                    ddx, ddy = int(dx + px * scale), int(dy + py * scale)
-                    if 0 <= ddx < 128 and 0 <= ddy < 128:
-                        buffer[ddy, ddx] = color
+                ddy = int(dy + py * scale)
+                if 0 <= ddy < 128:
+                    for px in range(-width, width + 1):
+                        ddx = int(dx + px * scale)
+                        if 0 <= ddx < 128:
+                            buffer[ddy, ddx] = color
 
         # === NEON SIGN "VNVNC" at top ===
         sign_y = 8
@@ -2262,20 +2359,16 @@ class RotatingIdleAnimation:
         flicker = 1.0 if random.random() > 0.02 else 0.6  # Occasional flicker
 
         # Sign background (dark panel)
-        for y in range(4, 20):
-            for x in range(30, 98):
-                buffer[y, x] = (30, 20, 35)
+        buffer[4:20, 30:98] = (30, 20, 35)
 
-        # Neon glow behind text
-        for ox in range(-2, 3):
-            for oy in range(-2, 3):
-                if ox != 0 or oy != 0:
-                    glow_color = (
-                        int(100 * neon_pulse * flicker),
-                        int(40 * neon_pulse * flicker),
-                        int(120 * neon_pulse * flicker),
-                    )
-                    draw_centered_text(buffer, "VNVNC", sign_y + oy, glow_color, scale=2)
+        # Neon glow behind text (5 vertical offsets; ox was unused in draw_centered_text)
+        glow_color = (
+            int(100 * neon_pulse * flicker),
+            int(40 * neon_pulse * flicker),
+            int(120 * neon_pulse * flicker),
+        )
+        for oy in range(-2, 3):
+            draw_centered_text(buffer, "VNVNC", sign_y + oy, glow_color, scale=2)
 
         # Main neon text
         neon_color = (
@@ -2286,7 +2379,6 @@ class RotatingIdleAnimation:
         draw_centered_text(buffer, "VNVNC", sign_y, neon_color, scale=2)
 
         # === CONFETTI particles ===
-        # Spawn new confetti
         if random.random() < 0.15:
             self.entrance_confetti.append(
                 {
@@ -2306,7 +2398,6 @@ class RotatingIdleAnimation:
                 }
             )
 
-        # Update and draw confetti
         new_confetti = []
         for c in self.entrance_confetti:
             c["x"] += c["vx"] + math.sin(t * 3 + c["y"] * 0.1) * 0.3
@@ -2860,33 +2951,8 @@ class RotatingIdleAnimation:
             draw_centered_text(buffer, "КАМЕРА...", 75, self.pink, scale=1)
             return
 
-        # Get camera frame and resize with CROP-TO-FILL (no black bars!)
-        frame = self._camera_frame
-        if frame.shape[0] != 128 or frame.shape[1] != 128:
-            h, w = frame.shape[:2]
-
-            # Calculate scale factor to FILL 128x128 (crop excess, no black bars)
-            scale = max(128 / w, 128 / h)
-            new_w = int(w * scale)
-            new_h = int(h * scale)
-
-            # Calculate crop offset (center crop)
-            crop_x = (new_w - 128) // 2
-            crop_y = (new_h - 128) // 2
-
-            # Resize with crop-to-fill
-            new_frame = np.zeros((128, 128, 3), dtype=np.uint8)
-            for y in range(128):
-                for x in range(128):
-                    # Map back to source coordinates
-                    src_x = (x + crop_x) / scale
-                    src_y = (y + crop_y) / scale
-                    sx = min(int(src_x), w - 1)
-                    sy = min(int(src_y), h - 1)
-                    sx = max(0, sx)
-                    sy = max(0, sy)
-                    new_frame[y, x] = frame[sy, sx]
-            frame = new_frame
+        # Get camera frame and resize with CROP-TO-FILL (vectorized, no black bars!)
+        frame = _resize_crop_fill_128(self._camera_frame)
 
         # Apply effect
         effect = self._effects[self._effect_index]
@@ -2895,36 +2961,34 @@ class RotatingIdleAnimation:
             # Simple invert
             frame = 255 - frame
         elif effect == "dither":
-            # Simple threshold dither - fast
-            gray = np.mean(frame, axis=2)
+            # Vectorized 2x2 threshold dither (only evaluates 64x64 sampled pixels; does not mutate camera_frame)
+            gray_sub = frame[0::2, 0::2].sum(axis=2, dtype=np.uint16) / 3.0
             threshold = 128 + 30 * math.sin(t * 2)
-            for y in range(0, 128, 2):
-                for x in range(0, 128, 2):
-                    if gray[y, x] > threshold:
-                        frame[y : y + 2, x : x + 2] = [self.teal[0], self.teal[1], self.teal[2]]
-                    else:
-                        frame[y : y + 2, x : x + 2] = [20, 15, 40]
+            mask = gray_sub > threshold
+            hi = np.array((self.teal[0], self.teal[1], self.teal[2]), dtype=np.uint8)
+            lo = np.array((20, 15, 40), dtype=np.uint8)
+            blocks = np.where(mask[:, :, None], hi, lo)
+            out = np.empty_like(frame)
+            out[0::2, 0::2] = blocks
+            out[0::2, 1::2] = blocks
+            out[1::2, 0::2] = blocks
+            out[1::2, 1::2] = blocks
+            frame = out
 
         # Copy to buffer - FULL SCREEN, no black bars!
         np.copyto(buffer, frame)
 
         # Overlay text with outline (no solid bars!)
         effect_names = {"normal": "ЗЕРКАЛО", "negative": "НЕГАТИВ", "dither": "ПИКСЕЛИ"}
-        # Effect label with outline
-        for ox in [-1, 0, 1]:
-            for oy in [-1, 0, 1]:
-                if ox != 0 or oy != 0:
-                    draw_centered_text(
-                        buffer, effect_names.get(effect, "ЭФФЕКТ"), 116 + oy, (0, 0, 0), scale=1
-                    )
-        draw_centered_text(buffer, effect_names.get(effect, "ЭФФЕКТ"), 116, self.teal, scale=1)
+        label = effect_names.get(effect, "ЭФФЕКТ")
+        for oy in (-1, 0, 1):
+            draw_centered_text(buffer, label, 116 + oy, (0, 0, 0), scale=1)
+        draw_centered_text(buffer, label, 116, self.teal, scale=1)
 
         # Top text with outline
         if int(t * 2) % 2 == 0:
-            for ox in [-1, 0, 1]:
-                for oy in [-1, 0, 1]:
-                    if ox != 0 or oy != 0:
-                        draw_centered_text(buffer, "НАЖМИ СТАРТ", 4 + oy, (0, 0, 0), scale=1)
+            for oy in (-1, 0, 1):
+                draw_centered_text(buffer, "НАЖМИ СТАРТ", 4 + oy, (0, 0, 0), scale=1)
             draw_centered_text(buffer, "НАЖМИ СТАРТ", 4, self.pink, scale=1)
 
     def _render_plasma(self, buffer: NDArray[np.uint8]) -> None:
@@ -2989,17 +3053,13 @@ class RotatingIdleAnimation:
         buffer[:, :, 2] = b
 
         # Title with black outline for visibility
-        for ox in [-1, 0, 1]:
-            for oy in [-1, 0, 1]:
-                if ox != 0 or oy != 0:
-                    draw_centered_text(buffer, "VNVNC", 8 + oy, (0, 0, 0), scale=2)
+        for oy in (-1, 0, 1):
+            draw_centered_text(buffer, "VNVNC", 8 + oy, (0, 0, 0), scale=2)
         draw_centered_text(buffer, "VNVNC", 8, (255, 255, 255), scale=2)
 
         if int(t * 2) % 2 == 0:
-            for ox in [-1, 0, 1]:
-                for oy in [-1, 0, 1]:
-                    if ox != 0 or oy != 0:
-                        draw_centered_text(buffer, "НАЖМИ СТАРТ", 114 + oy, (0, 0, 0), scale=1)
+            for oy in (-1, 0, 1):
+                draw_centered_text(buffer, "НАЖМИ СТАРТ", 114 + oy, (0, 0, 0), scale=1)
             draw_centered_text(buffer, "НАЖМИ СТАРТ", 114, (255, 200, 100), scale=1)
 
     def _render_neon_tunnel(self, buffer: NDArray[np.uint8]) -> None:
@@ -3010,15 +3070,7 @@ class RotatingIdleAnimation:
         # Update and show camera
         self._update_camera()
         if self._camera_frame is not None:
-            frame = self._camera_frame
-            if frame.shape[0] != 128 or frame.shape[1] != 128:
-                frame = np.zeros((128, 128, 3), dtype=np.uint8)
-                h, w = self._camera_frame.shape[:2]
-                for y in range(128):
-                    for x in range(128):
-                        sy = min(int(y * h / 128), h - 1)
-                        sx = min(int(x * w / 128), w - 1)
-                        frame[y, x] = self._camera_frame[sy, sx]
+            frame = _resize_stretch_128(self._camera_frame)
             # Darken camera for overlay visibility
             np.copyto(buffer, (frame * 0.4).astype(np.uint8))
         else:
@@ -3032,19 +3084,22 @@ class RotatingIdleAnimation:
             hue = (t * 60 + ring * 45) % 360
             brightness = 0.8 + 0.2 * math.sin(t * 3 + ring)
             color = hsv_to_rgb(hue, 1.0, brightness)
+            glow_color = tuple(max(0, min(255, int(c * 0.5))) for c in color)
 
-            # Draw ring
-            for angle in range(0, 360, 4):
-                rad = math.radians(angle)
-                px = int(cx + base_r * math.cos(rad))
-                py = int(cy + base_r * math.sin(rad))
+            # Draw ring (precomputed trig + hoisted glow color)
+            for ca, sa in _NEON_RING_TRIG:
+                px = int(cx + base_r * ca)
+                py = int(cy + base_r * sa)
                 if 0 <= px < 128 and 0 <= py < 128:
                     buffer[py, px] = color
-                    # Glow effect
-                    for dx, dy in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
-                        gpx, gpy = px + dx, py + dy
-                        if 0 <= gpx < 128 and 0 <= gpy < 128:
-                            buffer[gpy, gpx] = tuple(max(0, min(255, int(c * 0.5))) for c in color)
+                    if px > 0:
+                        buffer[py, px - 1] = glow_color
+                    if px < 127:
+                        buffer[py, px + 1] = glow_color
+                    if py > 0:
+                        buffer[py - 1, px] = glow_color
+                    if py < 127:
+                        buffer[py + 1, px] = glow_color
 
         # Blinking prompt
         if int(t * 2) % 2 == 0:
@@ -3057,16 +3112,7 @@ class RotatingIdleAnimation:
         # Update and show camera
         self._update_camera()
         if self._camera_frame is not None:
-            frame = self._camera_frame
-            if frame.shape[0] != 128 or frame.shape[1] != 128:
-                frame = np.zeros((128, 128, 3), dtype=np.uint8)
-                h, w = self._camera_frame.shape[:2]
-                for y in range(128):
-                    for x in range(128):
-                        sy = min(int(y * h / 128), h - 1)
-                        sx = min(int(x * w / 128), w - 1)
-                        frame[y, x] = self._camera_frame[sy, sx]
-            np.copyto(buffer, frame)
+            np.copyto(buffer, _resize_stretch_128(self._camera_frame))
         else:
             fill(buffer, (20, 20, 30))
 
@@ -3097,9 +3143,8 @@ class RotatingIdleAnimation:
             # Invert block
             buffer[gy : gy + gh, gx : gx + gw] = 255 - buffer[gy : gy + gh, gx : gx + gw]
 
-        # Scanline overlay
-        for y in range(0, 128, 2):
-            buffer[y, :] = (buffer[y, :].astype(np.int16) * 0.8).astype(np.uint8)
+        # Scanline overlay (vectorized)
+        buffer[0::2, :] = (buffer[0::2, :].astype(np.int16) * 0.8).astype(np.uint8)
 
         # Blinking prompt with glitch
         if int(t * 2) % 2 == 0:
@@ -3113,15 +3158,12 @@ class RotatingIdleAnimation:
         # Update camera
         self._update_camera()
 
-        # Fire gradient background
-        for y in range(128):
-            fire_intensity = 1.0 - (y / 128)  # Brighter at bottom
-            wave = 0.1 * math.sin(y * 0.2 + t * 5)
-            intensity = max(0.0, min(1.0, fire_intensity + wave))  # Clamp to 0-1
-            r = max(0, min(255, int(255 * intensity)))
-            g = max(0, min(255, int(100 * intensity * intensity)))
-            b = max(0, min(255, int(20 * intensity * intensity * intensity)))
-            buffer[y, :] = [r, g, b]
+        # Fire gradient background (vectorized, float64 bit-exact)
+        ys = np.arange(128, dtype=np.float64)
+        intensity = np.clip((1.0 - ys / 128.0) + 0.1 * np.sin(ys * 0.2 + t * 5.0), 0.0, 1.0)
+        buffer[:, :, 0] = np.clip((255.0 * intensity).astype(np.int32), 0, 255).astype(np.uint8)[:, None]
+        buffer[:, :, 1] = np.clip((100.0 * intensity * intensity).astype(np.int32), 0, 255).astype(np.uint8)[:, None]
+        buffer[:, :, 2] = np.clip((20.0 * intensity * intensity * intensity).astype(np.int32), 0, 255).astype(np.uint8)[:, None]
 
         # Rising fire particles
         for _ in range(20):
@@ -3135,29 +3177,17 @@ class RotatingIdleAnimation:
                     max(0, min(255, int(50 * brightness))),
                 )
 
-        # Camera silhouette overlay
+        # Camera silhouette overlay (vectorized)
         if self._camera_frame is not None:
-            frame = self._camera_frame
-            if frame.shape[0] != 128 or frame.shape[1] != 128:
-                h, w = frame.shape[:2]
-                resized = np.zeros((128, 128, 3), dtype=np.uint8)
-                for y in range(128):
-                    for x in range(128):
-                        sy = min(int(y * h / 128), h - 1)
-                        sx = min(int(x * w / 128), w - 1)
-                        resized[y, x] = frame[sy, sx]
-                frame = resized
+            frame = _resize_stretch_128(self._camera_frame)
 
-            # Convert to grayscale silhouette
-            gray = np.mean(frame, axis=2)
+            # Convert to grayscale silhouette (bit-exact to np.mean(frame, axis=2))
+            gray = frame.sum(axis=2, dtype=np.uint16) / 3.0
             threshold = 100 + 20 * math.sin(t * 2)
 
             # Dark silhouette cuts through fire
-            for y in range(128):
-                for x in range(128):
-                    if gray[y, x] < threshold:
-                        # Darken for silhouette
-                        buffer[y, x] = (buffer[y, x].astype(np.int16) * 0.2).astype(np.uint8)
+            dark_mask = gray < threshold
+            buffer[dark_mask] = (buffer[dark_mask].astype(np.int16) * 0.2).astype(np.uint8)
 
         # Blinking prompt
         if int(t * 2) % 2 == 0:
@@ -3172,16 +3202,7 @@ class RotatingIdleAnimation:
 
         # Dark background with camera hint
         if self._camera_frame is not None:
-            frame = self._camera_frame
-            if frame.shape[0] != 128 or frame.shape[1] != 128:
-                h, w = frame.shape[:2]
-                resized = np.zeros((128, 128, 3), dtype=np.uint8)
-                for y in range(128):
-                    for x in range(128):
-                        sy = min(int(y * h / 128), h - 1)
-                        sx = min(int(x * w / 128), w - 1)
-                        resized[y, x] = frame[sy, sx]
-                frame = resized
+            frame = _resize_stretch_128(self._camera_frame)
             # Very dark green tint
             buffer[:, :, 0] = (frame[:, :, 0] * 0.1).astype(np.uint8)
             buffer[:, :, 1] = (frame[:, :, 1] * 0.3).astype(np.uint8)
@@ -3234,16 +3255,7 @@ class RotatingIdleAnimation:
 
         # Camera as subtle background
         if self._camera_frame is not None:
-            frame = self._camera_frame
-            if frame.shape[0] != 128 or frame.shape[1] != 128:
-                h, w = frame.shape[:2]
-                resized = np.zeros((128, 128, 3), dtype=np.uint8)
-                for y in range(128):
-                    for x in range(128):
-                        sy = min(int(y * h / 128), h - 1)
-                        sx = min(int(x * w / 128), w - 1)
-                        resized[y, x] = frame[sy, sx]
-                frame = resized
+            frame = _resize_stretch_128(self._camera_frame)
             # Very dark, blue-tinted
             buffer[:, :, 0] = (frame[:, :, 0] * 0.15).astype(np.uint8)
             buffer[:, :, 1] = (frame[:, :, 1] * 0.15).astype(np.uint8)
@@ -3625,10 +3637,8 @@ class RotatingIdleAnimation:
                         buffer[y, px] = (25, 25, 100)
 
         # Branding
-        for ox in [-1, 0, 1]:
-            for oy in [-1, 0, 1]:
-                if ox != 0 or oy != 0:
-                    draw_centered_text(buffer, "VNVNC", 4 + oy, (0, 0, 0), scale=2)
+        for oy in (-1, 0, 1):
+            draw_centered_text(buffer, "VNVNC", 4 + oy, (0, 0, 0), scale=2)
         draw_centered_text(buffer, "VNVNC", 4, (100, 255, 150), scale=2)
 
         if int(t * 2) % 2 == 0:
@@ -3642,26 +3652,22 @@ class RotatingIdleAnimation:
         """Render winter snowfall scene."""
         t = self.state.scene_time / 1000
 
-        # Night sky gradient
-        for y in range(128):
-            blue = int(20 + y * 0.2)
-            buffer[y, :] = (5, 5, blue)
-
-        # Snow ground
+        # Night sky gradient + snow ground (vectorized)
+        buffer[:113, :] = _SNOWFALL_SKY[:113]
         buffer[113:128, :] = (240, 240, 255)
 
-        # Update and draw snowflakes
+        # Update and draw snowflakes (slice fill instead of nested pixel loops)
         for f in self.snowflakes:
             x = int(f["x"] + math.sin(t + f["y"] * 0.1) * 2)
             y = int(f["y"])
             if 0 <= x < 128 and 0 <= y < 128:
-                brightness = 200 + f["size"] * 18
-                # Draw snowflake with size
-                for dx in range(-f["size"] + 1, f["size"]):
-                    for dy in range(-f["size"] + 1, f["size"]):
-                        px, py = x + dx, y + dy
-                        if 0 <= px < 128 and 0 <= py < 128:
-                            buffer[py, px] = (brightness, brightness, 255)
+                brightness = min(255, 200 + f["size"] * 18)
+                half = f["size"] - 1
+                x0 = max(0, x - half)
+                x1 = min(128, x + half + 1)
+                y0 = max(0, y - half)
+                y1 = min(128, y + half + 1)
+                buffer[y0:y1, x0:x1] = (brightness, brightness, 255)
             f["y"] += f["speed"]
             if f["y"] > 128:
                 f["y"] = random.randint(-20, -5)
@@ -3674,63 +3680,40 @@ class RotatingIdleAnimation:
 
     def _render_fireplace(self, buffer: NDArray[np.uint8]) -> None:
         """Render cozy fireplace scene."""
-        # Room background
+        # Room background, fireplace frame, fire opening, mantle (vectorized slices)
         fill(buffer, (20, 10, 5))
+        buffer[50:128, 20:108] = (60, 30, 20)
+        buffer[60:120, 30:98] = (10, 5, 0)
+        buffer[45:53, 15:113] = (80, 40, 25)
 
-        # Fireplace frame
-        for y in range(50, 128):
-            for x in range(20, 108):
-                buffer[y, x] = (60, 30, 20)
+        # Ensure numpy fire buffer synced with self.flames (supports list or ndarray)
+        flames = self.flames
+        if not isinstance(flames, np.ndarray):
+            flames = np.asarray(flames, dtype=np.float64)
+            self.flames = flames
 
-        # Fire opening
-        for y in range(60, 120):
-            for x in range(30, 98):
-                buffer[y, x] = (10, 5, 0)
-
-        # Mantle
-        for y in range(45, 53):
-            for x in range(15, 113):
-                buffer[y, x] = (80, 40, 25)
-
-        # Generate fire
+        # Generate fire (preserves exact RNG call order for deterministic parity)
         for x in range(68):
-            self.flames[59][x] = random.randint(200, 255)
-            self.flames[58][x] = random.randint(150, 255)
+            flames[59, x] = random.randint(200, 255)
+            flames[58, x] = random.randint(150, 255)
 
         for y in range(57, 0, -1):
-            for x in range(1, 67):
-                avg = (
-                    self.flames[y + 1][x - 1]
-                    + self.flames[y + 1][x]
-                    + self.flames[y + 1][x + 1]
-                    + self.flames[y][x]
-                ) / 4.08
-                self.flames[y][x] = max(0, avg - random.random() * 3)
+            noise = np.fromiter((random.random() for _ in range(66)), dtype=np.float64, count=66)
+            below = flames[y + 1]
+            avg = (below[0:66] + below[1:67] + below[2:68] + flames[y, 1:67]) / 4.08
+            flames[y, 1:67] = np.maximum(0.0, avg - noise * 3.0)
 
-        # Draw fire
-        for y in range(60):
-            for x in range(68):
-                h = int(self.flames[y][x])
-                if h > 30:
-                    if h > 180:
-                        color = (255, 200 + min(55, (h - 180) * 2), min(100, h - 180))
-                    elif h > 120:
-                        color = (255, min(200, (h - 60) * 2), 0)
-                    elif h > 50:
-                        color = (min(255, h * 3), min(100, h), 0)
-                    else:
-                        color = (h * 2, 0, 0)
-                    buffer[60 + y, 30 + x] = color
+        # Draw fire via 256-entry RGB LUT (zero per-pixel Python loop)
+        h_grid = flames[:60, :68].astype(np.int32)
+        mask = h_grid > 30
+        fire_view = buffer[60:120, 30:98]
+        fire_view[mask] = _FIRE_LUT[np.minimum(h_grid[mask], 255)]
 
-        # Stockings
-        colors = [(200, 0, 0), (0, 150, 0), (200, 0, 0)]
-        for i, c in enumerate(colors):
-            for dy in range(18):
-                for dx in range(12):
-                    buffer[30 + dy, 25 + i * 35 + dx] = c
-            for dx in range(12):
-                for dy in range(4):
-                    buffer[30 + dy, 25 + i * 35 + dx] = (255, 255, 255)
+        # Stockings (vectorized slices)
+        for i, c in enumerate(((200, 0, 0), (0, 150, 0), (200, 0, 0))):
+            x0 = 25 + i * 35
+            buffer[30:48, x0 : x0 + 12] = c
+            buffer[30:34, x0 : x0 + 12] = (255, 255, 255)
 
         # Branding
         draw_centered_text(buffer, "VNVNC", 4, (255, 150, 50), scale=2)
