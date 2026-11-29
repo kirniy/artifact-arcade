@@ -196,6 +196,9 @@ class IP802Printer(Printer):
     - Print dots: ~800 vertical (at 203 DPI)
     """
 
+    # ESC/POS command prefixes (used by _image_to_raster fallback)
+    GS = b"\x1d"
+
     # Label dimensions at 203 DPI
     LABEL_WIDTH_MM = 58
     LABEL_HEIGHT_MM = 100
