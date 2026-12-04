@@ -80,84 +80,22 @@ def test_vse_svoi_menu_style_and_idle_package(monkeypatch) -> None:
     assert len(idle.cringe_assets[IdleScene.CRINGE_HERO]) == 1
 
 
-def test_vse_svoi_prompt_matches_boiling_style_and_requires_exact_pendants(monkeypatch) -> None:
+def test_vse_svoi_prompt_preserves_source_and_integrates_pendant(monkeypatch) -> None:
     fake_client = FakeGeminiClient()
     monkeypatch.setattr("artifact.ai.caricature.get_gemini_client", lambda: fake_client)
     service = CaricatureService()
-    asyncio.run(
-        service.generate_caricature(
-            reference_photo=b"fake-jpeg",
-            style=CaricatureStyle.PHOTOBOOTH_VSE_SVOI,
-            extra_reference_images=[(PNG_1X1, "image/png")],
-            prompt_variation_index=0,
-        )
-    )
-
+    asyncio.run(service.generate_caricature(
+        reference_photo=b"fake-jpeg", style=CaricatureStyle.PHOTOBOOTH_VSE_SVOI,
+        extra_reference_images=[(PNG_1X1, "image/png")], prompt_variation_index=0,
+    ))
     call = fake_client.calls[0]
     prompt = call["prompt"].lower()
     assert call["aspect_ratio"] == "9:16"
-    assert "current boiling room theme" in prompt
-    assert "fixed underdrawings" in prompt
-    assert "recognizable real venue" in prompt
-    assert "exact identity outranks" in prompt
-    assert "inter-eye distance" in prompt
-    assert "at least 65%" in prompt
-    assert "canonical silver vnvnc chain pendant" in prompt
-    assert "exactly one pendant is allowed" in prompt
-    assert "do not put any pendant" in prompt
-    assert "vnvnc jewelry" in prompt
-    assert "central top 38%" in prompt
-    assert "no white caption panel" in prompt
-    assert "prompt text" in prompt
-    assert "no 3d" in prompt
-    assert "vnvnc chain pendant" not in call["style"].lower()
-    assert "no pendants, necklaces, chains" in call["style"]
-    assert "one deterministic master pendant" in call["style"]
-
-
-def test_vse_svoi_postprocess_preserves_light_artwork_and_adds_hero_pendant() -> None:
-    source = Image.new("RGB", (900, 1600), (174, 113, 86))
-    draw = ImageDraw.Draw(source)
-    # This sustained neutral-light region used to be mistaken for a generated
-    # caption panel. The repair then stretched a thin strip over the rest of the
-    # image, producing the vertical smearing seen in real guest photos.
-    draw.rectangle((0, 1080, 900, 1600), fill=(248, 246, 240))
-    for x in range(0, 900, 36):
-        draw.line((x, 1080, x + 90, 1600), fill=(120, 120, 120), width=2)
-    encoded = io.BytesIO()
-    source.save(encoded, format="PNG")
-
-    mode = PhotoboothMode.__new__(PhotoboothMode)
-    result = Image.open(io.BytesIO(mode._stamp_vse_svoi_pendants(encoded.getvalue()))).convert(
-        "RGB"
-    )
-    assert result.size == source.size
-    # The exact metal hero pendant changes the previously flat top-center area.
-    top_center = result.crop((260, 0, 640, 420))
-    assert len(top_center.getcolors(maxcolors=1_000_000)) > 100
-    # Outside the pendant, postprocessing must never rebuild or stretch artwork.
-    assert result.crop((0, 700, 900, 1600)).tobytes() == source.crop(
-        (0, 700, 900, 1600)
-    ).tobytes()
-
-
-def test_vse_svoi_overlay_does_not_blur_or_rebuild_background() -> None:
-    source = Image.new("RGB", (900, 1600), "white")
-    draw = ImageDraw.Draw(source)
-    for y in range(0, 700, 8):
-        draw.line((0, y, 900, y), fill=(220, 20, 20), width=2)
-    for x in range(0, 900, 8):
-        draw.line((x, 0, x, 700), fill=(20, 20, 220), width=2)
-    encoded = io.BytesIO()
-    source.save(encoded, format="PNG")
-
-    mode = PhotoboothMode.__new__(PhotoboothMode)
-    result = Image.open(io.BytesIO(mode._stamp_vse_svoi_pendants(encoded.getvalue()))).convert(
-        "RGB"
-    )
-    # Outside the hero pendant bounds, the sharp source pixels stay byte-identical.
-    for point in ((20, 20), (120, 160), (760, 240), (870, 500)):
-        assert result.getpixel(point) == source.getpixel(point)
+    assert "pixel art" in prompt
+    assert "do not invent or remove people" in prompt
+    assert "pendant" in prompt and "jewelry" in prompt
+    assert "no pasted logo" in prompt
+    assert "38%" not in prompt
 
 
 def test_vse_svoi_activation_disables_expired_event_overrides() -> None:

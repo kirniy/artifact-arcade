@@ -51,6 +51,16 @@ if [ "${ARTIFACT_CLUB_THEME_SCHEDULE:-$(read_env_value ARTIFACT_CLUB_THEME_SCHED
     echo "THEME_SCHEDULE=runtime-ticketscloud"
     exit 0
 fi
+if [ "${ARTIFACT_CLUB_THEME_SCHEDULE:-$(read_env_value ARTIFACT_CLUB_THEME_SCHEDULE)}" = "mcdonalds-2026" ]; then
+    echo "THEME_CHANGED=0"
+    echo "THEME_SCHEDULE=runtime-mcdonalds-2026"
+    exit 0
+fi
+if [ "${ARTIFACT_CLUB_THEME_SCHEDULE:-$(read_env_value ARTIFACT_CLUB_THEME_SCHEDULE)}" = "mean-girls-2026" ]; then
+    echo "THEME_CHANGED=0"
+    echo "THEME_SCHEDULE=runtime-mean-girls-2026"
+    exit 0
+fi
 if [ "${ARTIFACT_CLUB_THEME_SCHEDULE:-$(read_env_value ARTIFACT_CLUB_THEME_SCHEDULE)}" = "project-x-2026" ]; then
     echo "THEME_CHANGED=0"
     echo "THEME_SCHEDULE=runtime-project-x-2026"

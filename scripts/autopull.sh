@@ -13,6 +13,8 @@ AUTO_ACTIVATE_BOILINGROOM="${ARTIFACT_AUTO_ACTIVATE_BOILINGROOM:-1}"
 AUTO_ACTIVATE_SUNSET_PALMS="${ARTIFACT_AUTO_ACTIVATE_SUNSET_PALMS:-0}"
 AUTO_ACTIVATE_JARA="${ARTIFACT_AUTO_ACTIVATE_JARA:-0}"
 AUTO_ACTIVATE_WORLD_CUP_FINAL="${ARTIFACT_AUTO_ACTIVATE_WORLD_CUP_FINAL:-1}"
+AUTO_ACTIVATE_MEAN_GIRLS="${ARTIFACT_AUTO_ACTIVATE_MEAN_GIRLS:-1}"
+AUTO_ACTIVATE_MCDONALDS="${ARTIFACT_AUTO_ACTIVATE_MCDONALDS:-1}"
 RECOVERY_TUNNEL_ENABLED="${ARTIFACT_RECOVERY_TUNNEL_ENABLED:-1}"
 RECOVERY_TUNNEL_HOST="${ARTIFACT_RECOVERY_TUNNEL_HOST:-root@82.38.148.239}"
 RECOVERY_TUNNEL_PORT="${ARTIFACT_RECOVERY_TUNNEL_PORT:-22091}"
@@ -168,7 +170,179 @@ ensure_sunset_palms_activation() {
     return 0
 }
 
+env_has_mean_girls() {
+    [ -f "$REPO_DIR/.env" ] &&
+        grep -Eq '^PHOTOBOOTH_THEME=mean-girls$' "$REPO_DIR/.env" &&
+        grep -Eq '^PHOTOBOOTH_MENU_MODES=mean_girls$' "$REPO_DIR/.env" &&
+        grep -Eq '^ARTIFACT_CLUB_THEME_SCHEDULE=mean-girls-2026$' "$REPO_DIR/.env"
+}
+
+env_has_vse_svoi() {
+    [ -f "$REPO_DIR/.env" ] &&
+        grep -Eq '^PHOTOBOOTH_THEME=vse-svoi$' "$REPO_DIR/.env" &&
+        grep -Eq '^PHOTOBOOTH_MENU_MODES=vse_svoi$' "$REPO_DIR/.env"
+}
+
+mean_girls_event_window_active() {
+    # Mean Girls weekend strictly until Sunday 07:00 Moscow time.
+    moscow_stamp="$(TZ=Europe/Moscow date '+%Y%m%d%H%M')"
+    [ "$moscow_stamp" -ge 202611270000 ] && [ "$moscow_stamp" -lt 202611290700 ]
+}
+
+mean_girls_post_cutoff_vse_svoi_window_active() {
+    # After Sunday 07:00 MSK, transition .env cleanly to ВСЕ СВОИ.
+    moscow_stamp="$(TZ=Europe/Moscow date '+%Y%m%d%H%M')"
+    [ "$moscow_stamp" -ge 202611290700 ] && [ "$moscow_stamp" -lt 202612011200 ]
+}
+
+ensure_mean_girls_activation() {
+    if [ "$AUTO_ACTIVATE_MEAN_GIRLS" != "1" ]; then
+        return 1
+    fi
+    # Respect deliberate manual schedule opt-out in .env.
+    if [ -f "$REPO_DIR/.env" ] && grep -Eq '^ARTIFACT_WEEKLY_THEME_SCHEDULE_ENABLED=(0|false)$' "$REPO_DIR/.env"; then
+        return 1
+    fi
+
+    if mean_girls_event_window_active; then
+        if env_has_mean_girls; then
+            return 1
+        fi
+        if [ ! -x "$REPO_DIR/scripts/activate-mean-girls-photobooth.sh" ]; then
+            log "MEAN GIRLS activation script is not present yet."
+            return 1
+        fi
+
+        log "Activating MEAN GIRLS photobooth theme until Sunday 07:00 MSK..."
+        if ARTIFACT_REMOTE_DIR="$REPO_DIR" "$REPO_DIR/scripts/activate-mean-girls-photobooth.sh"; then
+            # Pin in-process cutoff schedule so runtime flips to vse-svoi at 07:00 MSK even without reboot.
+            python3 - "$REPO_DIR/.env" <<'PY'
+import os, sys, tempfile
+from pathlib import Path
+env = Path(sys.argv[1])
+lines = [l for l in env.read_text().splitlines() if l.partition('=')[0].strip() != 'ARTIFACT_CLUB_THEME_SCHEDULE']
+lines.append('ARTIFACT_CLUB_THEME_SCHEDULE=mean-girls-2026')
+fd, tmp = tempfile.mkstemp(prefix='.env-mg-sched-', dir=env.parent)
+try:
+    os.fchmod(fd, env.stat().st_mode & 0o777)
+    with os.fdopen(fd, 'w') as f:
+        f.write('\n'.join(lines) + '\n'); f.flush(); os.fsync(f.fileno())
+    os.replace(tmp, env)
+finally:
+    if os.path.exists(tmp):
+        os.unlink(tmp)
+PY
+            return 0
+        fi
+        log "MEAN GIRLS activation failed; deferring restart."
+        return 1
+    fi
+
+    if mean_girls_post_cutoff_vse_svoi_window_active; then
+        if env_has_vse_svoi; then
+            return 1
+        fi
+        if [ ! -x "$REPO_DIR/scripts/activate-vse-svoi-photobooth.sh" ]; then
+            log "ВСЕ СВОИ activation script is not present yet."
+            return 1
+        fi
+        log "Sunday 07:00 MSK passed; switching from MEAN GIRLS to ВСЕ СВОИ..."
+        if ARTIFACT_REMOTE_DIR="$REPO_DIR" "$REPO_DIR/scripts/activate-vse-svoi-photobooth.sh"; then
+            return 0
+        fi
+        log "ВСЕ СВОИ post-cutoff activation failed; deferring restart."
+        return 1
+    fi
+
+    return 1
+}
+
+env_has_mcdonalds() {
+    [ -f "$REPO_DIR/.env" ] &&
+        grep -Eq '^PHOTOBOOTH_THEME=mcdonalds$' "$REPO_DIR/.env" &&
+        grep -Eq '^PHOTOBOOTH_MENU_MODES=mcdonalds$' "$REPO_DIR/.env" &&
+        grep -Eq '^ARTIFACT_CLUB_THEME_SCHEDULE=mcdonalds-2026$' "$REPO_DIR/.env"
+}
+
+mcdonalds_event_window_active() {
+    # ВИНОВНИЦА И ТОЧКА (McDonald's) weekend from Friday 07:00 until Monday 07:00 Moscow time.
+    moscow_stamp="$(TZ=Europe/Moscow date '+%Y%m%d%H%M')"
+    [ "$moscow_stamp" -ge 202612040700 ] && [ "$moscow_stamp" -lt 202612070700 ]
+}
+
+mcdonalds_post_cutoff_vse_svoi_window_active() {
+    # After Monday 07:00 MSK, transition .env cleanly to ВСЕ СВОИ.
+    moscow_stamp="$(TZ=Europe/Moscow date '+%Y%m%d%H%M')"
+    [ "$moscow_stamp" -ge 202612070700 ] && [ "$moscow_stamp" -lt 202612091200 ]
+}
+
+ensure_mcdonalds_activation() {
+    if [ "$AUTO_ACTIVATE_MCDONALDS" != "1" ]; then
+        return 1
+    fi
+    if [ -f "$REPO_DIR/.env" ] && grep -Eq '^ARTIFACT_WEEKLY_THEME_SCHEDULE_ENABLED=(0|false)$' "$REPO_DIR/.env"; then
+        return 1
+    fi
+
+    if mcdonalds_event_window_active; then
+        if env_has_mcdonalds; then
+            return 1
+        fi
+        if [ ! -x "$REPO_DIR/scripts/activate-mcdonalds-photobooth.sh" ]; then
+            log "MCDONALDS activation script is not present yet."
+            return 1
+        fi
+
+        log "Activating MCDONALDS (ВИНОВНИЦА И ТОЧКА) photobooth theme until Monday 07:00 MSK..."
+        if ARTIFACT_REMOTE_DIR="$REPO_DIR" "$REPO_DIR/scripts/activate-mcdonalds-photobooth.sh"; then
+            return 0
+        fi
+        log "MCDONALDS activation failed; deferring restart."
+        return 1
+    fi
+
+    if mcdonalds_post_cutoff_vse_svoi_window_active; then
+        if env_has_vse_svoi; then
+            return 1
+        fi
+        if [ ! -x "$REPO_DIR/scripts/activate-vse-svoi-photobooth.sh" ]; then
+            log "ВСЕ СВОИ activation script is not present yet."
+            return 1
+        fi
+        log "Monday 07:00 MSK passed; switching from MCDONALDS to ВСЕ СВОИ..."
+        if ARTIFACT_REMOTE_DIR="$REPO_DIR" "$REPO_DIR/scripts/activate-vse-svoi-photobooth.sh"; then
+            python3 - "$REPO_DIR/.env" <<'PY'
+import os, sys, tempfile
+from pathlib import Path
+env = Path(sys.argv[1])
+lines = [l for l in env.read_text().splitlines() if l.partition('=')[0].strip() != 'ARTIFACT_CLUB_THEME_SCHEDULE']
+lines.append('ARTIFACT_CLUB_THEME_SCHEDULE=ticketscloud')
+fd, tmp = tempfile.mkstemp(prefix='.env-mcd-clear-', dir=env.parent)
+try:
+    os.fchmod(fd, env.stat().st_mode & 0o777)
+    with os.fdopen(fd, 'w') as f:
+        f.write('\n'.join(lines) + '\n'); f.flush(); os.fsync(f.fileno())
+    os.replace(tmp, env)
+finally:
+    if os.path.exists(tmp):
+        os.unlink(tmp)
+PY
+            return 0
+        fi
+        log "ВСЕ СВОИ post-cutoff activation failed; deferring restart."
+        return 1
+    fi
+
+    return 1
+}
+
 ensure_event_activation() {
+    if ensure_mcdonalds_activation; then
+        return 0
+    fi
+    if ensure_mean_girls_activation; then
+        return 0
+    fi
     weekly_output="$(ARTIFACT_REMOTE_DIR="$REPO_DIR" \
         "$REPO_DIR/scripts/sync-weekly-photobooth-theme.sh")"
     while IFS= read -r line; do
@@ -177,7 +351,7 @@ ensure_event_activation() {
     if grep -q '^THEME_CHANGED=1$' <<<"$weekly_output"; then
         return 0
     fi
-    if grep -q '^THEME_SCHEDULE=runtime-ticketscloud$' <<<"$weekly_output"; then
+    if grep -Eq '^THEME_SCHEDULE=runtime-(ticketscloud|mcdonalds-2026|mean-girls-2026)$' <<<"$weekly_output"; then
         return 1
     fi
     if grep -q '^THEME_SCHEDULE=disabled$' <<<"$weekly_output"; then

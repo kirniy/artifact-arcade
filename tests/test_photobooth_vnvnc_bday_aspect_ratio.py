@@ -11,6 +11,8 @@ from artifact.ai.caricature import (
     VNVNC_BDAY_SQUARE_VARIATIONS,
     VNVNC_BDAY_VARIATIONS,
 )
+from artifact.animation.idle_scenes import IdleScene, RotatingIdleAnimation
+from artifact.modes.photobooth_themes import THEMES
 
 
 PNG_1X1 = base64.b64decode(
@@ -66,3 +68,29 @@ def test_vnvnc_bday_has_only_the_two_approved_light_variations() -> None:
     prompts = "\n".join(VNVNC_BDAY_VARIATIONS + VNVNC_BDAY_SQUARE_VARIATIONS)
     assert "RAP GOD" not in prompts
     assert "Pure black void only" not in prompts
+
+
+def test_vnvnc_bday_idle_uses_supplied_theme_video(monkeypatch) -> None:
+    monkeypatch.setenv("PHOTOBOOTH_THEME", "vnvnc-bday")
+    manager = RotatingIdleAnimation.__new__(RotatingIdleAnimation)
+    manager._theme = THEMES["vnvnc-bday"]
+    manager.idle_variant = "vnvnc_bday"
+    manager.idle_title = "VNVNC B'DAY"
+    manager.idle_lcd_prefix = "B'DAY"
+    manager.state = type(
+        "State",
+        (),
+        {"current_scene": IdleScene.CRINGE_CIRCLE_VIDEO, "scene_time": 0},
+    )()
+
+    assert manager._detect_idle_variant() == "vnvnc_bday"
+    assert manager._build_idle_scene_playlist() == [IdleScene.CRINGE_CIRCLE_VIDEO]
+    assert manager._build_variant_scene_titles()[IdleScene.CRINGE_CIRCLE_VIDEO] == "VNVNC B'DAY"
+    assert "RAP GOD" not in " ".join(manager._build_variant_scene_titles().values())
+
+    manager._cv2_available = True
+    manager.cringe_circle_video_path = None
+    manager._load_cringe_circle_video()
+    assert manager.cringe_circle_video_path is not None
+    assert manager.cringe_circle_video_path.name == "vnvnc-bday-fans.mp4"
+    assert manager.cringe_circle_video_path.exists()

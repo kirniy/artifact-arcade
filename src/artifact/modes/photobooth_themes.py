@@ -844,6 +844,24 @@ MEAN_GIRLS_THEME = PhotoboothTheme(
     idle_video_filename="mean-girls-fans.mp4", idle_video_required=True,
 )
 
+MCDONALDS_THEME = PhotoboothTheme(
+    id="mcdonalds", event_name="ВИНОВНИЦА И ТОЧКА", event_date="",
+    logo_filename="mcdonalds-emblem.png",
+    theme_chrome=(255, 199, 44), theme_red=(218, 41, 28),
+    theme_black=(18, 4, 2),
+    ticker_idle="ТОЧКА", lcd_prefix="TOCHKA",
+    description="ВИНОВНИЦА И ТОЧКА", menu_display_name="ВИНОВНИЦА\nИ ТОЧКА",
+    menu_description="ФОТОБУДКА", menu_color=(255, 199, 44),
+    ticker_color=(255, 199, 44), ticker_compact_static=True,
+    ticker_idle_cycle=("ТОЧКА", "VNVNC", "ФОТО"),
+    party_date_rollover_hour=7, footer_date_mode="weekday_ru",
+    ai_style_key="mcdonalds",
+    reference_image_filenames=("mcdonalds-emblem.png",),
+    required_reference_sha256="5b395ce4761774cb431a2833925ba9a89995567e3d7bae27713823ea860c4ede",
+    reference_sha256_by_filename={"mcdonalds-emblem.png": "5b395ce4761774cb431a2833925ba9a89995567e3d7bae27713823ea860c4ede"},
+    idle_video_filename="mcdonalds-fans.mp4", idle_video_required=True,
+)
+
 TWILIGHT_THEME = PhotoboothTheme(
     id="twilight", event_name="TWILIGHT", event_date="",
     logo_filename="twilight-emblem.png",
@@ -918,6 +936,32 @@ TROPICAL_THAI_THEME = PhotoboothTheme(
 )
 
 
+BLACK_FRIDAY_THEME = PhotoboothTheme(
+    id="black-friday", event_name="BLACK FRIDAY", event_date="",
+    logo_filename="black-friday-wordmark.png", theme_chrome=(255, 200, 0),
+    theme_red=(35, 28, 5), theme_black=(10, 10, 10), ticker_idle="BLACK",
+    lcd_prefix="BLACK FRIDAY", description="ЧЕРНАЯ ПЯТНИЦА", ai_style_key="black_friday",
+    menu_display_name="BLACK\nFRIDAY", menu_description="ЧЕРНАЯ ПЯТНИЦА",
+    ticker_color=(0, 255, 48), ticker_idle_cycle=("BLACK", "FRIDAY"), ticker_compact_static=True,
+    party_date_rollover_hour=7, footer_date_mode="weekday_ru",
+    reference_image_filenames=("black-friday-wordmark.png",),
+    required_reference_sha256="fbc54b8fda3962d02be3039090d8f62dfe06122cc68c2e0464e7afd67e8662b0",
+    idle_video_filename="black-friday-fans.mp4", idle_video_required=True,
+)
+
+ISKAZHENIE_THEME = PhotoboothTheme(
+    id="iskazhenie", event_name="ИСКАЖЕНИЕ", event_date="",
+    logo_filename="iskazhenie-wordmark.png", theme_chrome=(153, 90, 255),
+    theme_red=(230, 45, 80), theme_black=(12, 7, 25),
+    ticker_idle="ГЛАЗ", lcd_prefix="ИСКАЖЕНИЕ", description="СБОЙ РЕАЛЬНОСТИ",
+    menu_display_name="ИСКАЖЕНИЕ", menu_description="СБОЙ РЕАЛЬНОСТИ",
+    ticker_color=(0, 255, 48), ticker_idle_cycle=("ГЛАЗ", "ФОТО"),
+    ticker_compact_static=True, party_date_rollover_hour=7, footer_date_mode="weekday_ru",
+    ai_style_key="iskazhenie", reference_image_filenames=("iskazhenie-wordmark.png",),
+    required_reference_sha256="c7ac02c52e1a511079b6f77d7b385fa3d72d981b1bebb44d2a288a78b1b19499",
+    idle_video_filename="iskazhenie-fans.mp4", idle_video_required=True,
+)
+
 PROJECT_X_THEME = PhotoboothTheme(
     id="project-x", event_name="PROJECT X", event_date="",
     idle_video_filename="project-x-fan-10x.mp4", idle_video_required=True,
@@ -936,8 +980,11 @@ THEMES = {
     "zarya": ZARYA_THEME,
     "step-up": STEP_UP_THEME,
     "mean-girls": MEAN_GIRLS_THEME,
+    "mcdonalds": MCDONALDS_THEME,
     "twilight": TWILIGHT_THEME,
     "bannaya": BANNAYA_THEME,
+    "black-friday": BLACK_FRIDAY_THEME,
+    "iskazhenie": ISKAZHENIE_THEME,
     "project-x": PROJECT_X_THEME,
     "tropical-thai": TROPICAL_THAI_THEME,
     "boilingroom": BOILINGROOM_THEME,

@@ -134,6 +134,10 @@ class CaricatureStyle(Enum):
     )
     PHOTOBOOTH_JARA = "photobooth_jara"  # 9:16 vertical - ЖАРА 2D foam pool-party mode
     PHOTOBOOTH_JARA_SQUARE = "photobooth_jara_square"  # 1:1 square - ЖАРА 2D foam pool-party mode
+    PHOTOBOOTH_BLACK_FRIDAY = "photobooth_black_friday"
+    PHOTOBOOTH_BLACK_FRIDAY_SQUARE = "photobooth_black_friday_square"
+    PHOTOBOOTH_ISKAZHENIE = "photobooth_iskazhenie"
+    PHOTOBOOTH_ISKAZHENIE_SQUARE = "photobooth_iskazhenie_square"
     PHOTOBOOTH_PROJECT_X = "photobooth_project_x"
     PHOTOBOOTH_PROJECT_X_SQUARE = "photobooth_project_x_square"
     PHOTOBOOTH_TROPICAL_THAI = "photobooth_tropical_thai"
@@ -144,6 +148,8 @@ class CaricatureStyle(Enum):
     PHOTOBOOTH_STEP_UP_SQUARE = "photobooth_step_up_square"
     PHOTOBOOTH_MEAN_GIRLS = "photobooth_mean_girls"
     PHOTOBOOTH_MEAN_GIRLS_SQUARE = "photobooth_mean_girls_square"
+    PHOTOBOOTH_MCDONALDS = "photobooth_mcdonalds"
+    PHOTOBOOTH_MCDONALDS_SQUARE = "photobooth_mcdonalds_square"
     PHOTOBOOTH_TWILIGHT = "photobooth_twilight"
     PHOTOBOOTH_TWILIGHT_SQUARE = "photobooth_twilight_square"
     PHOTOBOOTH_NIGHT_RIDERS = "photobooth_night_riders"
@@ -3808,6 +3814,22 @@ class CaricatureService:
                 img.save(output, format="PNG")
                 return Caricature(output.getvalue(), style, img.width, img.height, "png")
 
+            if style in {CaricatureStyle.PHOTOBOOTH_MCDONALDS, CaricatureStyle.PHOTOBOOTH_MCDONALDS_SQUARE}:
+                from artifact.ai.mcdonalds import generate_mcdonalds
+                image_data = await generate_mcdonalds(
+                    self._client, reference_photo, extra_reference_images,
+                    square=style == CaricatureStyle.PHOTOBOOTH_MCDONALDS_SQUARE,
+                    variation_index=prompt_variation_index,
+                )
+                if not image_data:
+                    return None
+                import io
+                from PIL import Image
+                img = Image.open(io.BytesIO(image_data)).convert("RGB")
+                output = io.BytesIO()
+                img.save(output, format="PNG")
+                return Caricature(output.getvalue(), style, img.width, img.height, "png")
+
             if style in {CaricatureStyle.PHOTOBOOTH_TWILIGHT, CaricatureStyle.PHOTOBOOTH_TWILIGHT_SQUARE}:
                 from artifact.ai.twilight import generate_twilight
                 image_data = await generate_twilight(
@@ -3846,6 +3868,36 @@ class CaricatureService:
                     self._client, reference_photo, extra_reference_images,
                     square=style == CaricatureStyle.PHOTOBOOTH_BANNAYA_SQUARE,
                     variation_index=prompt_variation_index,
+                )
+                if not image_data:
+                    return None
+                import io
+                from PIL import Image
+                img = Image.open(io.BytesIO(image_data)).convert("RGB")
+                output = io.BytesIO()
+                img.save(output, format="PNG")
+                return Caricature(output.getvalue(), style, img.width, img.height, "png")
+
+            if style in {CaricatureStyle.PHOTOBOOTH_BLACK_FRIDAY, CaricatureStyle.PHOTOBOOTH_BLACK_FRIDAY_SQUARE}:
+                from artifact.ai.black_friday import generate_black_friday
+                image_data = await generate_black_friday(
+                    self._client, reference_photo, extra_reference_images,
+                    square=style == CaricatureStyle.PHOTOBOOTH_BLACK_FRIDAY_SQUARE,
+                )
+                if not image_data:
+                    return None
+                import io
+                from PIL import Image
+                img = Image.open(io.BytesIO(image_data)).convert("RGB")
+                output = io.BytesIO()
+                img.save(output, format="PNG")
+                return Caricature(output.getvalue(), style, img.width, img.height, "png")
+
+            if style in {CaricatureStyle.PHOTOBOOTH_ISKAZHENIE, CaricatureStyle.PHOTOBOOTH_ISKAZHENIE_SQUARE}:
+                from artifact.ai.iskazhenie import generate_iskazhenie
+                image_data = await generate_iskazhenie(
+                    self._client, reference_photo, extra_reference_images,
+                    square=style == CaricatureStyle.PHOTOBOOTH_ISKAZHENIE_SQUARE,
                 )
                 if not image_data:
                     return None
@@ -3996,6 +4048,13 @@ ADDITIONAL REFERENCE IMAGES — ROLE-LOCKED:
 - Images 3 and later, when present, are tight identity crops of the SAME real guests already visible in Image 1, ordered left-to-right. They are not extra people and must never create duplicates.
 - Use those crops only to preserve each guest's exact facial geometry, skin texture, hairline, ears and asymmetry. Image 1 remains authoritative for person count, group order, pose, hands, clothing and composition.
 - Never borrow a face from one crop for another guest, average their features, or turn the closeups into floating portraits.
+"""
+                elif style in (CaricatureStyle.PHOTOBOOTH_VSE_SVOI, CaricatureStyle.PHOTOBOOTH_VSE_SVOI_SQUARE):
+                    reference_asset_hint = """
+IMAGE ROLES: Image 1 is the original photo and controls the entire scene and person count.
+Image 2 is the pendant reference, to be worn naturally as a small piece of jewelry.
+Any later images are close-up identity references of people already in Image 1, not additional people.
+Do not make a logo, sign, large floating pendant, sticker, or pasted graphic.
 """
                 elif style in (
                     CaricatureStyle.PHOTOBOOTH_SUNSET_PALMS,
@@ -4387,20 +4446,11 @@ ADDITIONAL REFERENCE IMAGES:
 - Never use photoreal cutouts, 3D, plastic dolls, anime, childish cartoon faces, melted stadium architecture, random flags, generic neon cyberpunk, smoky voids, or AI-fantasy spectacle
 """
             elif is_vse_svoi_style:
-                color_instruction = """- FULL COLOR, LIFTED EXPOSURE — warm off-white, pale concrete gray, coral red, clean scarlet, chrome silver, true skin tones, and only limited charcoal/plum shadows
-- Strictly one full-bleed hero composition; no grid, strip, panels, repeated guests, pasted poster, blank bar, empty footer rectangle, or generated UI
-- Use the same premium bright 2D underground club-poster language as the current BOILING ROOM theme: strictly 2D, no 3D; precise hand-inked facial contours, natural adult anatomy, restrained cel shading, chromatic aberration, film grain, analog paper texture and subtle print misregistration
-- Treat both the source guests and the visible real venue behind them as fixed underdrawings. Preserve every guest's distinct facial geometry, exact count, expression, hairline, pose, clothing silhouette, spacing and overlaps; preserve recognizable walls, lights, furniture, plants, decor, objects and background people
-- Preserve eyelid shape, inter-eye distance, brow angle, under-eye structure, nose bridge and nostrils, lip contour, jaw angle, chin, ears, facial asymmetry, skin tone and hairline irregularities for every separate guest
-- Exact identity outranks every party prop. Do not beautify, average faces, replace anyone with a generic model, change expressions or costumes, or cover faces with objects
-- Preserve the guests' exact relative arrangement and overlaps, but reframe the whole group lower as one unit so all faces and hair sit completely below the reserved top 38%; extend the real venue upward rather than cropping or shrinking faces
-- Image 2 is the canonical silver VNVNC chain pendant, used only as the app-composited hero asset. Do not put pendants, necklaces, chains, medallions, badges, or VNVNC jewelry on any person
-- Reserve the central top 38% as uncluttered illustrated venue background, with faces below it. Do not model-render any top logo, sign, title, emblem, chain or pendant there; the app composites one huge exact pendant hanging from the top edge after generation
-- Keep at least 65% of the scene light or mid-tone through warm cream, pale concrete, coral, scarlet and chrome highlights, readable venue detail and clean facial exposure; no black void, crushed shadows, muddy maroon fog, generic replacement nightclub or large empty regions
-- Do not model-render any VNVNC lettering. No ВСЕ СВОИ title, caption, paragraph, prompt text, date, weekday, time, address, slogans, labels, signs, garment lettering, pseudo-text or extra logos anywhere
-- Absolutely no white caption panel, magazine caption, footer band, text box, instructions, descriptive prose, UI or typography below the people. Continue clean illustrated venue artwork full bleed
-- Continue artwork full bleed through the lowest 13%, while keeping faces out of that footer-safe area for the app's one compact information card
-- No photoreal cutouts, 3D plastic, Pixar/anime faces, generic neon-strobe replacement scenery, chaotic object pile, fake event flyer text or AI-slop background
+                color_instruction = """- Edit Image 1 directly into refined, detailed pixel art. Keep the original photograph's composition, framing, lighting, colors and recognizable venue.
+- Preserve every person, their individual facial features, expression, pose, body, clothing, position and overlapping relationships. Preserve background people, objects and visible details; do not invent or remove people.
+- Use deliberate fine pixel clusters, crisp edges, subtle dithering and a cohesive limited palette. Retain enough pixel detail for faces and clothing to remain recognizable. Avoid giant mosaic blocks, blur, heavy filters and generic cartoon faces.
+- Image 2 is the real silver VNVNC pendant. Naturally integrate one small pendant based on that reference as jewelry in the scene, with a believable chain, scale, lighting and perspective. Keep it clear of faces and important details.
+- No pasted logo, sticker, border, blank space, caption card, fake text, date or other graphic overlay. Preserve existing clothing and venue lettering when legible.
 """
             elif is_bigcitylife_style:
                 color_instruction = """- FULL COLOR — 90s NYC palette: NYC cab yellow, graffiti red, concrete grey, night black, spray-can neon orange
@@ -4460,9 +4510,9 @@ ADDITIONAL REFERENCE IMAGES:
                 )
             elif is_vse_svoi_style:
                 task_opening = (
-                    "EDIT THE ATTACHED SOURCE PHOTO IN PLACE. Treat its people as a fixed underdrawing and "
-                    "perform an identity-preserving high-fidelity 2D rotoscope; preserve the recognizable "
-                    "real venue behind them and do not synthesize, beautify, or re-stage substitute people."
+                    "EDIT THE SOURCE PHOTO IN PLACE as detailed pixel art. Preserve the real people, "
+                    "their identities and the original scene and composition. Add the supplied pendant "
+                    "naturally within the scene; do not paste any graphics over the photo."
                 )
             elif is_sunset_palms_style:
                 task_opening = (
@@ -4496,12 +4546,8 @@ ADDITIONAL REFERENCE IMAGES:
   * The theme-specific fitted red-and-blue web-patterned athletic suit replaces source clothing from the neck down, while every real face and hairstyle stays fully uncovered
   * Do not add captions, dates, weekdays, time, address, slogans, signs, garment lettering, studio names, franchise names, extra logos or pseudo-text"""
             elif is_vse_svoi_style:
-                text_language_rules = """- TEXT AND EMBLEM RULES (CRITICAL):
-  * Image 2 is the mandatory canonical silver VNVNC chain pendant, not loose inspiration
-  * Exactly one pendant is allowed in the final result: the deterministic hero pendant added by the app at the top
-  * Do not put any pendant, necklace, chain, medallion, badge, or VNVNC jewelry on any person
-  * Leave the central top 38% free of model-rendered logos or pendants because the app composites the huge exact master pendant there
-  * Do not add ВСЕ СВОИ, captions, paragraphs, prompt/instruction text, white text panels, date, weekday, time, address, slogans, signs, garment lettering, labels, extra logos, pseudo-text or any other readable words"""
+                text_language_rules = """- Image 2 supplies the silver VNVNC pendant reference. Integrate one small pendant as natural jewelry, not as an overlay.
+- Preserve existing visible lettering where possible. Do not add captions, dates, titles, borders, labels or invented text."""
             elif is_sunset_palms_style:
                 text_language_rules = """- TEXT AND EMBLEM RULES (CRITICAL):
   * Image 2 is mandatory canonical brand geometry, not loose inspiration
@@ -4522,6 +4568,11 @@ ADDITIONAL REFERENCE IMAGES:
   * All OTHER text (labels, annotations, decorations) must be in RUSSIAN, ALL CAPS
   * NEVER add any year (2024, 2025, 2026, etc.) - just "VNVNC" alone if adding branding
   * Example: "VNVNC" is correct, "ВНВНЦ" or "VNVNC 2026" is WRONG!"""
+
+            if is_vse_svoi_style:
+                style_prompt = "Keep the entire source photo composition. If the output is portrait, extend the original scene above and below instead of cropping people or adding extra panels. Preserve its colors and apply fine pixel art."
+                if personality_context:
+                    personality_hint = "\nADDITIONAL EDIT REQUIREMENTS:\n" + personality_context + "\n"
 
             prompt = f"""{task_opening}
 
@@ -4619,7 +4670,7 @@ UNIQUENESS TOKEN: {uniqueness_token}
             elif is_world_cup_final_style:
                 image_style = "High-fidelity flat 2D rotoscope of the attached real guests in their exact original positions, poses and clothes, large individually resolved faces and exact hair traced rather than redesigned, natural adult anatomy, crisp editorial ink contours, restrained cel shading, premium sports screenprint texture, deliberate Spain versus Argentina final-night stadium architecture, geometric floodlights, halftone crowd, pitch bands, paper-cut confetti and ribbon energy, balanced sky-blue-white and red-gold team color fields, full-bleed artwork, exact human likeness and group count preserved, supplied original football-and-cup emblem faithfully redrawn and integrated by the model, exact Russian title ЧЕМПИОНАТ МИРА 2026 and exact Russian match line ИСПАНИЯ × АРГЕНТИНА, no extra text, no official marks, no 3D and no generic AI fantasy background"
             elif is_vse_svoi_style:
-                image_style = "Bright premium 2D underground club-poster illustration in the current BOILING ROOM visual language, edited directly from the source photograph; fixed-underdrawing face preservation with precise individual facial geometry and hair; preserve the recognizable real venue background, room layout, walls, ceiling, practical lights, furniture, plants, decor, objects and background figures actually visible behind the guests; lifted exposure with at least 65% light or mid-tone warm off-white, pale concrete gray, coral, clean scarlet and chrome, limited charcoal shadows, no crushed black void or generic replacement club; drawn graphic art, restrained chromatic aberration, super wide angle, film grain and light analog paper texture; no pendants, necklaces, chains, medallions, badges, VNVNC jewelry or VNVNC lettering on any person; central top 38% reserved as clean venue background for the one deterministic master pendant, with the intact group reframed lower as one unit; absolutely no caption, paragraph, prompt text, white text panel or generated UI; exact group count, likeness, clothing, pose and relative arrangement preserved"
+                image_style = "Detailed premium pixel art edit of the original photograph, recognizable individual faces, original people, clothing, composition, lighting and venue preserved, fine pixel clusters and restrained dithering, one small supplied silver VNVNC pendant naturally worn as jewelry, no pasted graphics, borders or captions"
             elif is_bigcitylife_style:
                 image_style = "90s New York City graffiti character art, 2D spray-can illustration, wildstyle graffiti mural, raw and gritty NYC street art, TATS CRU / COPE2 style"
             elif is_boilingroom_style:

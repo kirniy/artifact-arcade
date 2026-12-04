@@ -468,12 +468,18 @@ class RotatingIdleAnimation:
             return "step_up"
         if theme_id == "mean-girls":
             return "mean_girls"
+        if theme_id == "mcdonalds":
+            return "mcdonalds"
         if theme_id == "twilight":
             return "twilight"
         if theme_id == "night-riders":
             return "night_riders"
         if theme_id == "bannaya":
             return "bannaya"
+        if theme_id == "black-friday":
+            return "black_friday"
+        if theme_id == "iskazhenie":
+            return "iskazhenie"
         if theme_id == "project-x":
             return "project_x"
         if theme_id == "tropical-thai":
@@ -560,7 +566,7 @@ class RotatingIdleAnimation:
             return {
                 IdleScene.CRINGE_CIRCLE_VIDEO: "ЖАРА",
             }
-        if self.idle_variant in {"tropical_thai", "project_x", "bannaya", "night_riders", "twilight", "mean_girls", "step_up", "zarya"}:
+        if self.idle_variant in {"black_friday", "iskazhenie", "tropical_thai", "project_x", "bannaya", "night_riders", "twilight", "mean_girls", "mcdonalds", "step_up", "zarya"}:
             return {
                 IdleScene.CRINGE_CIRCLE_VIDEO: self._theme.event_name,
             }
@@ -574,6 +580,8 @@ class RotatingIdleAnimation:
             return {
                 IdleScene.CRINGE_HERO: "ЧЕМПИОНАТ МИРА 2026",
             }
+        if self.idle_variant == "iskazhenie":
+            return {IdleScene.CRINGE_HERO: "ИСКАЖЕНИЕ"}
         if self.idle_variant == "vse_svoi":
             return {IdleScene.CRINGE_HERO: "ВСЕ СВОИ"}
 
@@ -614,7 +622,7 @@ class RotatingIdleAnimation:
             return [IdleScene.CRINGE_CIRCLE_VIDEO]
         if self.idle_variant == "jara":
             return [IdleScene.CRINGE_CIRCLE_VIDEO]
-        if self.idle_variant in {"tropical_thai", "project_x", "bannaya", "night_riders", "twilight", "mean_girls", "step_up", "zarya"}:
+        if self.idle_variant in {"black_friday", "iskazhenie", "tropical_thai", "project_x", "bannaya", "night_riders", "twilight", "mean_girls", "mcdonalds", "step_up", "zarya"}:
             return [IdleScene.CRINGE_CIRCLE_VIDEO]
         if self.idle_variant == "sunset_palms":
             return [IdleScene.CRINGE_CIRCLE_VIDEO]
@@ -622,7 +630,7 @@ class RotatingIdleAnimation:
             return [IdleScene.CRINGE_CIRCLE_VIDEO]
         if self.idle_variant == "world_cup_final":
             return [IdleScene.CRINGE_HERO]
-        if self.idle_variant == "vse_svoi":
+        if self.idle_variant in {"vse_svoi", "iskazhenie"}:
             return [IdleScene.CRINGE_HERO]
 
         playlist = [IdleScene.CRINGE_CIRCLE_VIDEO]
@@ -681,6 +689,17 @@ class RotatingIdleAnimation:
                 frames.append(np.array(frame.convert("RGB"), dtype=np.uint8))
             else:
                 logger.warning("Boiling Room idle emblem not found: %s", logo_path)
+            self.cringe_assets = {IdleScene.CRINGE_HERO: frames}
+            return
+
+        if self.idle_variant == "iskazhenie":
+            eye_path = Path(__file__).resolve().parents[3] / "assets" / "images" / "iskazhenie-eye.png"
+            frames = []
+            if eye_path.exists():
+                eye = Image.open(eye_path).convert("RGB").resize((128, 128), Image.Resampling.NEAREST)
+                frames.append(np.array(eye, dtype=np.uint8))
+            else:
+                logger.warning("ISKAZHENIE idle eye missing: %s", eye_path)
             self.cringe_assets = {IdleScene.CRINGE_HERO: frames}
             return
 
@@ -895,6 +914,8 @@ class RotatingIdleAnimation:
         if self.idle_variant == "boilingroom":
             self._draw_boilingroom_overlay(buffer, t)
             return
+        if self.idle_variant in {"iskazhenie", "black_friday", "mcdonalds"}:
+            return
         if self.idle_variant == "vse_svoi":
             self._draw_boilingroom_overlay(buffer, t)
             return
@@ -903,6 +924,9 @@ class RotatingIdleAnimation:
             return
         if self.idle_variant == "alye_parusa":
             self._draw_alye_parusa_overlay(buffer, scene, t)
+            return
+        if self.idle_variant == "mean_girls":
+            self._draw_mean_girls_overlay(buffer, t)
             return
 
         if self.idle_variant == "slavic":
@@ -988,6 +1012,71 @@ class RotatingIdleAnimation:
         title = self.cringe_scene_titles.get(scene, fallback_title)
         self._draw_centered_title(buffer, title, 4, accent)
         draw_centered_text(buffer, "VNVNC.RU", 112, accent, scale=1)
+
+    def _draw_mean_girls_overlay(self, buffer: NDArray[np.uint8], t: float) -> None:
+        """Mean Girls kinetic idle overlay with VNVNC Classic badge and bold main-screen CTA."""
+        from artifact.graphics.vnvnc_ui import (
+            draw_chasing_border,
+            draw_down_chevron,
+            draw_outlined_centered_text,
+            draw_scrim_band,
+            draw_vnvnc_classic_logo,
+            lerp_color,
+        )
+
+        accent = self._theme.theme_chrome  # Electric magenta (245, 5, 246)
+        time_ms = t * 1000.0
+
+        # Subtle dark top strip + crisp VNVNC Classic square badge in top-left
+        draw_scrim_band(buffer, 0, 26, bg_color=(12, 4, 9), alpha=0.58)
+        draw_vnvnc_classic_logo(
+            buffer,
+            cx=16,
+            cy=15,
+            size=24,
+            time_ms=time_ms,
+            glow_color=accent,
+            sweep=True,
+            pulse_border=True,
+        )
+        # Clean theme title in top-right/center area so it never touches the badge
+        from artifact.graphics.text_utils import draw_text
+        draw_text(buffer, "MEAN GIRLS", 34, 11, (255, 255, 255), scale=1)
+
+        # Dual neon chasing runners around the perimeter
+        draw_chasing_border(buffer, time_ms, primary=accent, secondary=(255, 255, 255), thickness=2)
+
+        # Floating crisp sparkles on the upper/side margins (center stays clean for video)
+        for idx in range(5):
+            px = int(64 + math.sin(t * 0.9 + idx * 1.9) * 46)
+            py = int(58 + math.cos(t * 1.2 + idx * 1.4) * 28)
+            if 4 <= px < 124 and 24 <= py < 94:
+                draw_circle(buffer, px, py, 1, (255, 255, 255))
+
+        # High-contrast bottom CTA scrim so guests know to press the button even without top ticker
+        draw_scrim_band(
+            buffer,
+            96,
+            128,
+            bg_color=(12, 4, 9),
+            alpha=0.80,
+            top_line_color=accent,
+        )
+        cta_label = "ЖМИ!" if (int(time_ms // 2600) % 2) == 0 else "ФОТО!"
+        pulse = 0.72 + 0.28 * math.sin(t * 5.0)
+        cta_col = lerp_color(accent, (255, 255, 255), pulse)
+        draw_outlined_centered_text(
+            buffer,
+            cta_label,
+            100,
+            cta_col,
+            scale=2,
+            outline_color=(0, 0, 0),
+            outline_px=1,
+            glow_color=accent,
+        )
+        bounce = int(round((math.sin(t * 6.5) * 0.5 + 0.5) * 2))
+        draw_down_chevron(buffer, 64, 119 + bounce, accent, size=4, outline=True)
 
     def _draw_boilingroom_overlay(self, buffer: NDArray[np.uint8], t: float) -> None:
         """Keep the canonical chrome emblem clean inside a restrained red club frame."""
@@ -1237,7 +1326,7 @@ class RotatingIdleAnimation:
             else:
                 logger.error("Required VNVNC B'DAY idle video is missing: %s", video_path)
             return
-        if self.idle_variant in {"tropical_thai", "project_x", "bannaya", "night_riders", "twilight", "mean_girls", "step_up", "zarya"}:
+        if self.idle_variant in {"black_friday", "iskazhenie", "tropical_thai", "project_x", "bannaya", "night_riders", "twilight", "mean_girls", "mcdonalds", "step_up", "zarya"}:
             filename = self._theme.idle_video_filename
             if not filename:
                 logger.error("%s idle-video slot is not configured", self._theme.event_name)
@@ -1535,7 +1624,7 @@ class RotatingIdleAnimation:
         if self.cringe_circle_video_capture:
             self.cringe_circle_video_capture.release()
         self.cringe_circle_video_capture = cv2.VideoCapture(str(self.cringe_circle_video_path))
-        if self.idle_variant in {"tropical_thai", "project_x", "bannaya", "night_riders", "twilight", "mean_girls", "step_up", "zarya"}:
+        if self.idle_variant in {"black_friday", "iskazhenie", "tropical_thai", "project_x", "bannaya", "night_riders", "twilight", "mean_girls", "mcdonalds", "step_up", "zarya"}:
             self._tropical_video_start_ms = self.state.time
             self._tropical_video_frame_index = -1
             self._tropical_video_frame = None
@@ -1844,7 +1933,7 @@ class RotatingIdleAnimation:
             names = {
                 IdleScene.CRINGE_CIRCLE_VIDEO: "ЖАРА",
             }
-        elif self.idle_variant in {"tropical_thai", "project_x", "bannaya", "night_riders", "twilight", "mean_girls", "step_up", "zarya"}:
+        elif self.idle_variant in {"black_friday", "iskazhenie", "tropical_thai", "project_x", "bannaya", "night_riders", "twilight", "mean_girls", "mcdonalds", "step_up", "zarya"}:
             names = {
                 IdleScene.CRINGE_CIRCLE_VIDEO: self._theme.event_name,
             }
@@ -5036,7 +5125,7 @@ class RotatingIdleAnimation:
 
         # The screen refresh can exceed 24 fps. Preserve the approved fan's real
         # speed instead of consuming one video frame on every screen refresh.
-        if self.idle_variant in {"tropical_thai", "project_x", "bannaya", "night_riders", "twilight", "mean_girls", "step_up", "zarya"}:
+        if self.idle_variant in {"black_friday", "iskazhenie", "tropical_thai", "project_x", "bannaya", "night_riders", "twilight", "mean_girls", "mcdonalds", "step_up", "zarya"}:
             capture = self.cringe_circle_video_capture
             fps = capture.get(cv2.CAP_PROP_FPS) or 24.0
             count = max(1, int(capture.get(cv2.CAP_PROP_FRAME_COUNT)))
@@ -5062,7 +5151,7 @@ class RotatingIdleAnimation:
         if frame.shape[0] != 128 or frame.shape[1] != 128:
             frame = cv2.resize(frame, (128, 128), interpolation=cv2.INTER_AREA)
 
-        if self.idle_variant in {"tropical_thai", "project_x", "bannaya", "night_riders", "twilight", "mean_girls", "step_up", "zarya"}:
+        if self.idle_variant in {"black_friday", "iskazhenie", "tropical_thai", "project_x", "bannaya", "night_riders", "twilight", "mean_girls", "mcdonalds", "step_up", "zarya"}:
             self._tropical_video_frame = frame
         buffer[:] = frame
         self._draw_cringe_overlay(buffer, IdleScene.CRINGE_CIRCLE_VIDEO)
@@ -5566,6 +5655,9 @@ class RotatingIdleAnimation:
         self.eye_target_y = 0.0
         self.eye_target_time = 0.0
         self.blink = 0.0
+
+        # Refresh still assets when the active theme changes at a schedule boundary.
+        self._load_cringe_party_assets()
 
         # Re-detect media sources and start the first scene immediately.
         # Without this, returning to idle after a mode can leave video scenes black.

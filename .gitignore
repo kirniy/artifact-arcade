@@ -70,3 +70,5 @@ data/
 # Simulator app bundle (generated locally)
 ARTIFACT Simulator.app/
 .simulator-config
+
+.env.before-*
