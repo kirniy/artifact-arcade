@@ -229,7 +229,7 @@ def _render_mcdonalds_card(photo: Image.Image) -> bytes:
     # peek cleanly above the top-left while fries, Big Macs, and striped cups frame the edges.
     win_w, win_h = 572, 476
     cropped = _group_safe_vertical_crop(np.asarray(photo, dtype=np.uint8), win_w / win_h)
-    graded = _grade_diner_warm_flash(cropped).resize((win_w, win_h), Image.Resampling.LANCZOS)
+    graded = _grade_paparazzi_bw(cropped).resize((win_w, win_h), Image.Resampling.LANCZOS)
 
     _mount_polaroid_card(
         canvas,
@@ -278,7 +278,7 @@ def render_guest_display_square(photo_bytes: bytes, *, theme_id: str = "mean-gir
         graded = _grade_y2k_rose_duotone(cropped)
         bg_col = (12, 4, 9)
     elif theme_id == "mcdonalds":
-        graded = _grade_diner_warm_flash(cropped)
+        graded = _grade_paparazzi_bw(cropped)
         bg_col = (18, 4, 2)
     else:
         graded = _grade_paparazzi_bw(cropped)
