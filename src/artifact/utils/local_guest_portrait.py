@@ -109,17 +109,38 @@ def _grade_paparazzi_bw(rgb: np.ndarray) -> Image.Image:
 
 
 def _grade_diner_warm_flash(rgb: np.ndarray) -> Image.Image:
-    """Warm 2000s Kodak Gold direct-flash diner editorial grade (club-LED cast proof)."""
-    luma = _rescue_low_light_luma(rgb)
-    # Warm golden-cream highlights + rich deep crimson-espresso shadows
-    r = np.clip(32.0 + np.power(luma, 0.90) * 223.0, 0, 255)
-    g = np.clip(16.0 + np.power(luma, 1.02) * 224.0, 0, 255)
-    b = np.clip(10.0 + np.power(luma, 1.18) * 198.0, 0, 255)
-    stacked = np.stack([r, g, b], axis=2).astype(np.float32)
-    rng = np.random.default_rng(77)
-    grain = rng.normal(0.0, 2.8, luma.shape)[:, :, None]
-    out = np.clip(stacked + grain, 0, 255).astype(np.uint8)
-    return Image.fromarray(out)
+    """Clean full-color 35mm direct-flash club rescue (preserves natural color, no sepia/B&W)."""
+    bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+    denoised = cv2.bilateralFilter(bgr, d=7, sigmaColor=40, sigmaSpace=40)
+
+    lab = cv2.cvtColor(denoised, cv2.COLOR_BGR2LAB).astype(np.float32)
+    l_ch, a_ch, b_ch = cv2.split(lab)
+
+    # Gently pull back extreme magenta/orange club LED cast while keeping true colors intact
+    a_ch = np.clip(a_ch - (np.mean(a_ch) - 128.0) * 0.55, 0, 255)
+    b_ch = np.clip(b_ch - (np.mean(b_ch) - 128.0) * 0.45, 0, 255)
+
+    # Lift dark club shadows + balanced CLAHE for crisp faces without washing out blacks
+    l_lifted = np.power(l_ch / 255.0, 0.74) * 255.0
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+    l_clahe = clahe.apply(np.clip(l_lifted, 0, 255).astype(np.uint8)).astype(np.float32)
+    l_final = np.clip(l_lifted * 0.50 + l_clahe * 0.50, 0, 255)
+
+    # Normalize luminance range gently so highlights pop cleanly
+    lo, hi = np.percentile(l_final, [2.0, 98.5])
+    l_final = np.clip((l_final - lo) / max(1.0, hi - lo) * 245.0 + 6.0, 0, 255).astype(np.float32)
+
+    merged = cv2.merge([l_final, a_ch, b_ch]).astype(np.uint8)
+    clean_rgb = cv2.cvtColor(merged, cv2.COLOR_LAB2RGB)
+
+    # Gentle saturation polish (1.12x) + crisp editorial micro-sharpen
+    hsv = cv2.cvtColor(clean_rgb, cv2.COLOR_RGB2HSV).astype(np.float32)
+    hsv[:, :, 1] = np.clip(hsv[:, :, 1] * 1.12, 0, 255)
+    vivid_rgb = cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2RGB)
+
+    blur = cv2.GaussianBlur(vivid_rgb, (0, 0), 1.25)
+    sharp = cv2.addWeighted(vivid_rgb, 1.32, blur, -0.32, 0)
+    return Image.fromarray(np.clip(sharp, 0, 255).astype(np.uint8))
 
 
 def _mount_polaroid_card(
@@ -229,7 +250,7 @@ def _render_mcdonalds_card(photo: Image.Image) -> bytes:
     # peek cleanly above the top-left while fries, Big Macs, and striped cups frame the edges.
     win_w, win_h = 572, 476
     cropped = _group_safe_vertical_crop(np.asarray(photo, dtype=np.uint8), win_w / win_h)
-    graded = _grade_paparazzi_bw(cropped).resize((win_w, win_h), Image.Resampling.LANCZOS)
+    graded = _grade_diner_warm_flash(cropped).resize((win_w, win_h), Image.Resampling.LANCZOS)
 
     _mount_polaroid_card(
         canvas,
@@ -278,7 +299,7 @@ def render_guest_display_square(photo_bytes: bytes, *, theme_id: str = "mean-gir
         graded = _grade_y2k_rose_duotone(cropped)
         bg_col = (12, 4, 9)
     elif theme_id == "mcdonalds":
-        graded = _grade_paparazzi_bw(cropped)
+        graded = _grade_diner_warm_flash(cropped)
         bg_col = (18, 4, 2)
     else:
         graded = _grade_paparazzi_bw(cropped)
