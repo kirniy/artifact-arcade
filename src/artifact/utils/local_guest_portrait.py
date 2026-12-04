@@ -225,26 +225,26 @@ def _render_mcdonalds_card(photo: Image.Image) -> bytes:
     """Render the ВИНОВНИЦА И ТОЧКА retro red-and-gold diner editorial card (no arches)."""
     canvas = _load_template(str(MCDONALDS_TEMPLATE)).copy()
 
-    # Wide 6:5 group-safe window (584x486) keeps 100% of full photo width so groups never clip
-    # and faces stay large and crisp on 80mm thermal receipt paper.
-    win_w, win_h = 584, 486
+    # Wide 6:5 group-safe window (572x476) positioned at center_y=836 so Ronald's head/sunglasses
+    # peek cleanly above the top-left while fries, Big Macs, and striped cups frame the edges.
+    win_w, win_h = 572, 476
     cropped = _group_safe_vertical_crop(np.asarray(photo, dtype=np.uint8), win_w / win_h)
     graded = _grade_diner_warm_flash(cropped).resize((win_w, win_h), Image.Resampling.LANCZOS)
 
     _mount_polaroid_card(
         canvas,
         graded,
-        center_y=762,
+        center_y=836,
         mat_color=(255, 253, 248, 255),
         border_color=(218, 41, 28, 255),
         shadow_color=(85, 16, 12, 95),
     )
 
-    # Hero «ВИНОВНИЦА И ТОЧКА.» crimson-and-gold oval emblem centered in top ivory header
-    emblem_raw = _load_rgba_resized(str(MCDONALDS_EMBLEM), (580, 580))
+    # Hero «ВИНОВНИЦА И ТОЧКА.» crimson-and-gold oval emblem centered cleanly in top header
+    emblem_raw = _load_rgba_resized(str(MCDONALDS_EMBLEM), (520, 520))
     bbox = emblem_raw.getbbox()
     emblem = emblem_raw.crop(bbox) if bbox else emblem_raw.copy()
-    emblem.thumbnail((560, 320), Image.Resampling.LANCZOS)
+    emblem.thumbnail((480, 275), Image.Resampling.LANCZOS)
     emb_w, emb_h = emblem.size
     emb_shadow = Image.new("RGBA", (emb_w + 24, emb_h + 24), (0, 0, 0, 0))
     emb_shadow.paste(
@@ -255,7 +255,7 @@ def _render_mcdonalds_card(photo: Image.Image) -> bytes:
     emb_shadow = emb_shadow.filter(ImageFilter.GaussianBlur(7))
 
     emb_x = max(12, (CANVAS_W - emb_w) // 2)
-    emb_y = max(16, 62 + (320 - emb_h) // 2)
+    emb_y = max(16, 56 + (260 - emb_h) // 2)
     canvas.alpha_composite(emb_shadow, (emb_x - 12, emb_y - 12))
     canvas.alpha_composite(emblem, (emb_x, emb_y))
 
