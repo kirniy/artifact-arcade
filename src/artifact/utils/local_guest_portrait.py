@@ -16,8 +16,10 @@ CANVAS_W, CANVAS_H = 768, 1376
 MEAN_GIRLS_TEMPLATE = ROOT / "assets/images/mean-girls-local-frame.jpg"
 VSE_SVOI_TEMPLATE = ROOT / "assets/images/vse-svoi-local-frame.jpg"
 MCDONALDS_TEMPLATE = ROOT / "assets/images/mcdonalds-local-frame.jpg"
+SAINT_P_TEMPLATE = ROOT / "assets/images/saint-p-local-frame.jpg"
 MEAN_GIRLS_EMBLEM = ROOT / "assets/images/mean-girls-emblem.png"
 MCDONALDS_EMBLEM = ROOT / "assets/images/mcdonalds-emblem.png"
+SAINT_P_EMBLEM = ROOT / "assets/images/saint-p-emblem.png"
 VNVNC_CLASSIC_LOGO = ROOT / "assets/images/vnvnc-logo.png"
 MEAN_GIRLS_FONT = ROOT / "assets/fonts/mean-girls/Unbounded.ttf"
 
@@ -285,6 +287,48 @@ def _render_mcdonalds_card(photo: Image.Image) -> bytes:
     return out.getvalue()
 
 
+def _render_saint_p_card(photo: Image.Image) -> bytes:
+    """Render the SAINT P Never Sleeps 2000s luxury glam editorial card in full color."""
+    canvas = _load_template(str(SAINT_P_TEMPLATE)).copy()
+
+    # Wide 6:5 group-safe window (572x476) keeping 100% of group width in clean rescued full color
+    win_w, win_h = 572, 476
+    cropped = _group_safe_vertical_crop(np.asarray(photo, dtype=np.uint8), win_w / win_h)
+    graded = _grade_diner_warm_flash(cropped).resize((win_w, win_h), Image.Resampling.LANCZOS)
+
+    _mount_polaroid_card(
+        canvas,
+        graded,
+        center_y=808,
+        mat_color=(255, 250, 253, 255),
+        border_color=(255, 31, 143, 255),
+        shadow_color=(82, 12, 54, 105),
+    )
+
+    # Hero iced-out SAINT P Never Sleeps 4K emblem centered cleanly in top champagne-satin header
+    emblem_raw = _load_rgba_resized(str(SAINT_P_EMBLEM), (580, 580))
+    bbox = emblem_raw.getbbox()
+    emblem = emblem_raw.crop(bbox) if bbox else emblem_raw.copy()
+    emblem.thumbnail((560, 320), Image.Resampling.LANCZOS)
+    emb_w, emb_h = emblem.size
+    emb_shadow = Image.new("RGBA", (emb_w + 24, emb_h + 24), (0, 0, 0, 0))
+    emb_shadow.paste(
+        Image.new("RGBA", (emb_w, emb_h), (74, 10, 48, 105)),
+        (12, 16),
+        mask=emblem.getchannel("A"),
+    )
+    emb_shadow = emb_shadow.filter(ImageFilter.GaussianBlur(7))
+
+    emb_x = max(12, (CANVAS_W - emb_w) // 2)
+    emb_y = max(16, 142 + (330 - emb_h) // 2)
+    canvas.alpha_composite(emb_shadow, (emb_x - 12, emb_y - 12))
+    canvas.alpha_composite(emblem, (emb_x, emb_y))
+
+    out = io.BytesIO()
+    canvas.convert("RGB").save(out, format="PNG")
+    return out.getvalue()
+
+
 def render_guest_display_square(photo_bytes: bytes, *, theme_id: str = "mean-girls") -> bytes:
     """Render a dedicated 1:1 LED display preview keeping guests fully visible above the bottom bar."""
     theme_id = theme_id.replace("_", "-").lower()
@@ -301,6 +345,9 @@ def render_guest_display_square(photo_bytes: bytes, *, theme_id: str = "mean-gir
     elif theme_id == "mcdonalds":
         graded = _grade_diner_warm_flash(cropped)
         bg_col = (18, 4, 2)
+    elif theme_id == "saint-p":
+        graded = _grade_diner_warm_flash(cropped)
+        bg_col = (8, 2, 6)
     else:
         graded = _grade_paparazzi_bw(cropped)
         bg_col = (8, 8, 10)
@@ -310,6 +357,9 @@ def render_guest_display_square(photo_bytes: bytes, *, theme_id: str = "mean-gir
     if theme_id == "mcdonalds":
         draw = ImageDraw.Draw(canvas)
         draw.rectangle((0, safe_h - 4, safe_w, safe_h), fill=(255, 199, 44))
+    elif theme_id == "saint-p":
+        draw = ImageDraw.Draw(canvas)
+        draw.rectangle((0, safe_h - 4, safe_w, safe_h), fill=(255, 31, 143))
     out = io.BytesIO()
     canvas.save(out, format="PNG")
     return out.getvalue()
@@ -327,6 +377,8 @@ def render_guest_portrait(photo_bytes: bytes, *, theme_id: str = "twilight") -> 
         return _render_vse_svoi_card(photo)
     if theme_id == "mcdonalds" and MCDONALDS_TEMPLATE.is_file():
         return _render_mcdonalds_card(photo)
+    if theme_id == "saint-p" and SAINT_P_TEMPLATE.is_file():
+        return _render_saint_p_card(photo)
 
     # Legacy compact mount fallback for older themes (twilight, etc.)
     photo = photo.point([round(255 * (x / 255) ** 0.45) for x in range(256)] * 3)

@@ -10,6 +10,13 @@ END = datetime(2026, 9, 20, 7, tzinfo=MOSCOW)
 
 def scheduled_theme(now=None):
     schedule = os.getenv('ARTIFACT_CLUB_THEME_SCHEDULE', '').lower()
+    if schedule == 'saint-p-2026':
+        now = datetime.now(MOSCOW) if now is None else now
+        if now.tzinfo is None:
+            raise ValueError('Schedule requires a timezone-aware clock')
+        now_msk = now.astimezone(MOSCOW)
+        cutoff = datetime(2026, 12, 14, 7, tzinfo=MOSCOW)
+        return 'saint-p' if now_msk < cutoff else 'vse-svoi'
     if schedule == 'mcdonalds-2026':
         now = datetime.now(MOSCOW) if now is None else now
         if now.tzinfo is None:

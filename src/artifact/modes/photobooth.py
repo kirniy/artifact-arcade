@@ -278,7 +278,7 @@ class PhotoboothMode(BaseMode):
             if os.path.exists(logo_path):
                 img = PILImage.open(logo_path).convert("RGBA")
                 # Resize to 80x80 for 128x128 display
-                if self._theme.id in {"zarya", "iskazhenie", "black-friday", "mcdonalds"}:
+                if self._theme.id in {"zarya", "iskazhenie", "black-friday", "mcdonalds", "saint-p"}:
                     img.thumbnail((80, 80), PILImage.Resampling.LANCZOS)
                     canvas = PILImage.new("RGBA", (80, 80))
                     canvas.alpha_composite(img, ((80 - img.width) // 2, (80 - img.height) // 2))
@@ -911,6 +911,8 @@ class PhotoboothMode(BaseMode):
             return (CaricatureStyle.PHOTOBOOTH_MEAN_GIRLS_SQUARE, CaricatureStyle.PHOTOBOOTH_MEAN_GIRLS)
         elif ai_style_key == "mcdonalds":
             return (CaricatureStyle.PHOTOBOOTH_MCDONALDS_SQUARE, CaricatureStyle.PHOTOBOOTH_MCDONALDS)
+        elif ai_style_key == "saint_p":
+            return (CaricatureStyle.PHOTOBOOTH_SAINT_P_SQUARE, CaricatureStyle.PHOTOBOOTH_SAINT_P)
         elif ai_style_key == "twilight":
             return (CaricatureStyle.PHOTOBOOTH_TWILIGHT_SQUARE, CaricatureStyle.PHOTOBOOTH_TWILIGHT)
         elif ai_style_key == "night_riders":
@@ -1285,7 +1287,7 @@ class PhotoboothMode(BaseMode):
             if ai_style_key == "twilight" and len(self._theme_reference_images) != 2:
                 raise RuntimeError("TWILIGHT requires both canonical emblem and forest references")
             generation_reference_images = list(self._theme_reference_images)
-            if ai_style_key in {"boilingroom", "sunset_palms", "spiderverse", "vse_svoi", "iskazhenie", "black_friday", "tropical_thai", "project_x", "bannaya", "night_riders", "twilight", "mean_girls", "mcdonalds"}:
+            if ai_style_key in {"boilingroom", "sunset_palms", "spiderverse", "vse_svoi", "iskazhenie", "black_friday", "tropical_thai", "project_x", "bannaya", "night_riders", "twilight", "mean_girls", "mcdonalds", "saint_p"}:
                 generation_reference_images.extend(self._build_identity_face_references())
             label_result = await self._caricature_service.generate_caricature(
                 reference_photo=self._state.photo_bytes,
@@ -1312,7 +1314,7 @@ class PhotoboothMode(BaseMode):
                 elif ai_style_key == "zarya":
                     footer_date_str, moscow_time = get_moscow_party_stamp(self._theme)
                     label_bytes = self._stamp_white_theme_footer(label_bytes, footer_date_str, moscow_time)
-                elif ai_style_key in {"office_core", "summer_camp", "tropical_thai", "project_x", "bannaya", "night_riders", "twilight", "mean_girls", "mcdonalds", "step_up"}:
+                elif ai_style_key in {"office_core", "summer_camp", "tropical_thai", "project_x", "bannaya", "night_riders", "twilight", "mean_girls", "mcdonalds", "saint_p", "step_up"}:
                     footer_date_str, moscow_time = get_moscow_party_stamp(self._theme)
                     label_bytes = self._stamp_white_theme_footer(
                         label_bytes, footer_date_str, moscow_time
@@ -1675,6 +1677,9 @@ class PhotoboothMode(BaseMode):
             elif self._theme.id == "mcdonalds":
                 accent = (218, 41, 28)
                 secondary = (142, 17, 10)
+            elif self._theme.id == "saint-p":
+                accent = (214, 18, 90)
+                secondary = (74, 24, 52)
             elif self._theme.id == "twilight":
                 accent = (25, 66, 68)
                 secondary = (45, 79, 80)
@@ -3361,6 +3366,8 @@ PHOTOBOOTH_MENU_REGISTRY: "OrderedDict[str, Optional[str]]" = OrderedDict(
         ("mean_girls", "mean-girls"),
         ("mean-girls", "mean-girls"),
         ("mcdonalds", "mcdonalds"),
+        ("saint_p", "saint-p"),
+        ("saint-p", "saint-p"),
         ("twilight", "twilight"),
         ("night_riders", "night-riders"),
         ("night-riders", "night-riders"),

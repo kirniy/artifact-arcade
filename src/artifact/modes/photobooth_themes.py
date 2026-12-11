@@ -862,6 +862,24 @@ MCDONALDS_THEME = PhotoboothTheme(
     idle_video_filename="mcdonalds-fans.mp4", idle_video_required=True,
 )
 
+SAINT_P_THEME = PhotoboothTheme(
+    id="saint-p", event_name="SAINT P", event_date="",
+    logo_filename="saint-p-emblem.png",
+    theme_chrome=(255, 31, 143), theme_red=(232, 200, 212),
+    theme_black=(8, 2, 6),
+    ticker_idle="SAINT", lcd_prefix="SAINTP",
+    description="TOO GLAM TO GIVE A DAMN", menu_display_name="SAINT P\nNEVER SLEEPS",
+    menu_description="TOO GLAM", menu_color=(255, 31, 143),
+    ticker_color=(255, 31, 143), ticker_compact_static=True,
+    ticker_idle_cycle=("SAINT", "GLAM", "VNVNC", "ФОТО"),
+    party_date_rollover_hour=7, footer_date_mode="weekday_ru",
+    ai_style_key="saint_p",
+    reference_image_filenames=("saint-p-emblem.png",),
+    required_reference_sha256="78529a80da759b267a26d5ba6e231c4a3a80b9583c5ad4c71bf304b6b7bf0f9e",
+    reference_sha256_by_filename={"saint-p-emblem.png": "78529a80da759b267a26d5ba6e231c4a3a80b9583c5ad4c71bf304b6b7bf0f9e"},
+    idle_video_filename="saint-p-fans.mp4", idle_video_required=True,
+)
+
 TWILIGHT_THEME = PhotoboothTheme(
     id="twilight", event_name="TWILIGHT", event_date="",
     logo_filename="twilight-emblem.png",
@@ -981,6 +999,7 @@ THEMES = {
     "step-up": STEP_UP_THEME,
     "mean-girls": MEAN_GIRLS_THEME,
     "mcdonalds": MCDONALDS_THEME,
+    "saint-p": SAINT_P_THEME,
     "twilight": TWILIGHT_THEME,
     "bannaya": BANNAYA_THEME,
     "black-friday": BLACK_FRIDAY_THEME,
