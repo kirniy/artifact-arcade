@@ -345,18 +345,18 @@ env_has_saint_p() {
 }
 
 saint_p_event_window_active() {
-    # SAINT P Never Sleeps weekend from Friday 07:00 until Monday 07:00 Moscow time.
+    # SAINT P Never Sleeps weekend from Friday 07:00 until Sunday 07:00 Moscow time.
     local moscow_stamp
     moscow_stamp="$(TZ=Europe/Moscow date '+%Y%m%d%H%M')"
-    [ "$moscow_stamp" -ge 202612110700 ] && [ "$moscow_stamp" -lt 202612140700 ]
+    [ "$moscow_stamp" -ge 202612110700 ] && [ "$moscow_stamp" -lt 202612130700 ]
 }
 
 saint_p_post_cutoff_pending() {
-    # Any time after Monday 07:00 MSK while saint-p-2026 is still pinned in .env,
+    # Any time after Sunday 07:00 MSK while saint-p-2026 is still pinned in .env,
     # transition cleanly to ВСЕ СВОИ and restore ticketscloud schedule.
     local moscow_stamp
     moscow_stamp="$(TZ=Europe/Moscow date '+%Y%m%d%H%M')"
-    [ "$moscow_stamp" -ge 202612140700 ] &&
+    [ "$moscow_stamp" -ge 202612130700 ] &&
         [ -f "$REPO_DIR/.env" ] &&
         grep -Eq '^ARTIFACT_CLUB_THEME_SCHEDULE=saint-p-2026$' "$REPO_DIR/.env"
 }
@@ -378,7 +378,7 @@ ensure_saint_p_activation() {
             return 1
         fi
 
-        log "Activating SAINT P Never Sleeps photobooth theme until Monday 07:00 MSK..."
+        log "Activating SAINT P Never Sleeps photobooth theme until Sunday 07:00 MSK..."
         if ARTIFACT_REMOTE_DIR="$REPO_DIR" "$REPO_DIR/scripts/activate-saint-p-photobooth.sh"; then
             return 0
         fi
@@ -391,7 +391,7 @@ ensure_saint_p_activation() {
             log "ВСЕ СВОИ activation script is not present yet."
             return 1
         fi
-        log "Monday 07:00 MSK passed; switching from SAINT P to ВСЕ СВОИ..."
+        log "Sunday 07:00 MSK passed; switching from SAINT P to ВСЕ СВОИ..."
         if ARTIFACT_REMOTE_DIR="$REPO_DIR" "$REPO_DIR/scripts/activate-vse-svoi-photobooth.sh"; then
             if python3 - "$REPO_DIR/.env" <<'PY'
 import os, sys, tempfile

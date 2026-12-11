@@ -88,6 +88,6 @@ def test_saint_p_idle_animation_and_schedule(monkeypatch):
     assert idle.cringe_circle_video_path == ROOT / "assets/idle/saint_p/video/saint-p-fans.mp4"
 
     monkeypatch.setenv("ARTIFACT_CLUB_THEME_SCHEDULE", "saint-p-2026")
-    assert scheduled_theme(datetime(2026, 12, 12, 23, 0, tzinfo=MOSCOW)) == "saint-p"
-    assert scheduled_theme(datetime(2026, 12, 14, 7, 0, tzinfo=MOSCOW)) == "vse-svoi"
+    assert scheduled_theme(datetime(2026, 12, 13, 6, 59, tzinfo=MOSCOW)) == "saint-p"
+    assert scheduled_theme(datetime(2026, 12, 13, 7, 0, tzinfo=MOSCOW)) == "vse-svoi"
     assert scheduled_theme(datetime(2026, 12, 17, 0, 0, tzinfo=MOSCOW)) == "vse-svoi"

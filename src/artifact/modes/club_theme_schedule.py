@@ -15,7 +15,7 @@ def scheduled_theme(now=None):
         if now.tzinfo is None:
             raise ValueError('Schedule requires a timezone-aware clock')
         now_msk = now.astimezone(MOSCOW)
-        cutoff = datetime(2026, 12, 14, 7, tzinfo=MOSCOW)
+        cutoff = datetime(2026, 12, 13, 7, tzinfo=MOSCOW)
         return 'saint-p' if now_msk < cutoff else 'vse-svoi'
     if schedule == 'mcdonalds-2026':
         now = datetime.now(MOSCOW) if now is None else now
