@@ -29,7 +29,11 @@ class GeminiModel(Enum):
     # Image understanding (photo analysis) - Gemini 2.5 Flash supports vision
     FLASH_VISION = "gemini-2.5-flash"
 
-    # Image generation - Nano Banana 2
+    # Image generation - Nano Banana 3 (Vertex GA flagship)
+    NANO_BANANA_3 = "gemini-nano-banana-3"
+
+    # Image generation - Nano Banana 2 (GA & preview)
+    FLASH_IMAGE_31_GA = "gemini-3.1-flash-image"
     FLASH_IMAGE_31 = "gemini-3.1-flash-image-preview"
 
     # Image generation - Nano Banana 2 Lite
@@ -38,7 +42,8 @@ class GeminiModel(Enum):
     # Image generation - Nano Banana
     FLASH_IMAGE = "gemini-2.5-flash-image"
 
-    # Image generation - Nano Banana Pro
+    # Image generation - Nano Banana Pro (GA & preview)
+    PRO_IMAGE_3 = "gemini-3-pro-image"
     PRO_IMAGE = "gemini-3-pro-image-preview"
 
     # Legacy alias for backward compatibility
@@ -50,9 +55,12 @@ IMAGE_GENERATION_PROVIDER_ENV = "ARTIFACT_IMAGE_PROVIDER"
 OPENROUTER_FALLBACK_ENV = "ARTIFACT_ENABLE_OPENROUTER_FALLBACK"
 DEFAULT_IMAGE_GENERATION_MODEL = GeminiModel.FLASH_LITE_IMAGE_31.value
 VALID_IMAGE_GENERATION_MODELS = {
+    GeminiModel.NANO_BANANA_3.value,
+    GeminiModel.FLASH_IMAGE_31_GA.value,
     GeminiModel.FLASH_IMAGE_31.value,
     GeminiModel.FLASH_LITE_IMAGE_31.value,
     GeminiModel.FLASH_IMAGE.value,
+    GeminiModel.PRO_IMAGE_3.value,
     GeminiModel.PRO_IMAGE.value,
 }
 
@@ -836,7 +844,7 @@ class GeminiClient:
                                     )
                                     if fallback:
                                         return fallback
-                                if response.status in (429, 403) and self._rotate_api_key():
+                                if response.status in (429, 403, 401, 402) and self._rotate_api_key():
                                     logger.info("Retrying with backup API key")
                                     # Rebuild endpoint with new key
                                     if self._image_generation_provider == "vertex":

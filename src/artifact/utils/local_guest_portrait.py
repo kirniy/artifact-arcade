@@ -17,9 +17,11 @@ MEAN_GIRLS_TEMPLATE = ROOT / "assets/images/mean-girls-local-frame.jpg"
 VSE_SVOI_TEMPLATE = ROOT / "assets/images/vse-svoi-local-frame.jpg"
 MCDONALDS_TEMPLATE = ROOT / "assets/images/mcdonalds-local-frame.jpg"
 SAINT_P_TEMPLATE = ROOT / "assets/images/saint-p-local-frame.jpg"
+NIGHTMARE_TEMPLATE = ROOT / "assets/images/nightmare-local-frame.jpg"
 MEAN_GIRLS_EMBLEM = ROOT / "assets/images/mean-girls-emblem.png"
 MCDONALDS_EMBLEM = ROOT / "assets/images/mcdonalds-emblem.png"
 SAINT_P_EMBLEM = ROOT / "assets/images/saint-p-emblem.png"
+NIGHTMARE_EMBLEM = ROOT / "assets/images/nightmare-emblem.png"
 VNVNC_CLASSIC_LOGO = ROOT / "assets/images/vnvnc-logo.png"
 MEAN_GIRLS_FONT = ROOT / "assets/fonts/mean-girls/Unbounded.ttf"
 
@@ -329,7 +331,69 @@ def _render_saint_p_card(photo: Image.Image) -> bytes:
     return out.getvalue()
 
 
-def render_guest_display_square(photo_bytes: bytes, *, theme_id: str = "mean-girls") -> bytes:
+def _render_nightmare_card(photo: Image.Image, *, already_styled: bool = False) -> bytes:
+    """Render the КОШМАР ПЕРЕД РОЖДЕСТВОМ Tim Burton framed card (hybrid AI or local fallback)."""
+    canvas = _load_template(str(NIGHTMARE_TEMPLATE)).copy()
+
+    # Exact ornate wrought-iron inner window in nightmare-local-frame.jpg:
+    # x=144..625 (482px), y=422..1161 (740px). Inset cleanly by 4px with a crisp ink rule.
+    win_x0, win_y0, win_w, win_h = 148, 426, 474, 730
+    if already_styled:
+        # AI Tim Burton portrait (3:4) fits cleanly inside the ornate gothic window
+        fitted = ImageOps.fit(
+            photo.convert("RGB"),
+            (win_w, win_h),
+            method=Image.Resampling.LANCZOS,
+            centering=(0.5, 0.42),
+        )
+        canvas.paste(fitted.convert("RGBA"), (win_x0, win_y0))
+        draw = ImageDraw.Draw(canvas)
+        draw.rectangle(
+            (win_x0, win_y0, win_x0 + win_w - 1, win_y0 + win_h - 1),
+            outline=(20, 21, 26, 255),
+            width=2,
+        )
+    else:
+        # Offline fallback: group-safe rescued full-color portrait mounted cleanly inside the window
+        fb_w, fb_h = 560, 466
+        cropped = _group_safe_vertical_crop(np.asarray(photo, dtype=np.uint8), fb_w / fb_h)
+        graded = _grade_diner_warm_flash(cropped).resize((fb_w, fb_h), Image.Resampling.LANCZOS)
+        _mount_polaroid_card(
+            canvas,
+            graded,
+            center_y=790,
+            mat_color=(247, 244, 236, 255),
+            border_color=(28, 26, 32, 255),
+            shadow_color=(18, 16, 24, 115),
+        )
+
+    # Hero official 4K Russian emblem «КОШМАР ПЕРЕД РОЖДЕСТВОМ» centered cleanly inside top parchment arch
+    emblem_raw = _load_rgba_resized(str(NIGHTMARE_EMBLEM), (520, 520))
+    bbox = emblem_raw.getbbox()
+    emblem = emblem_raw.crop(bbox) if bbox else emblem_raw.copy()
+    emblem.thumbnail((476, 255), Image.Resampling.LANCZOS)
+    emb_w, emb_h = emblem.size
+    emb_shadow = Image.new("RGBA", (emb_w + 20, emb_h + 20), (0, 0, 0, 0))
+    emb_shadow.paste(
+        Image.new("RGBA", (emb_w, emb_h), (24, 18, 22, 85)),
+        (10, 14),
+        mask=emblem.getchannel("A"),
+    )
+    emb_shadow = emb_shadow.filter(ImageFilter.GaussianBlur(5))
+
+    emb_x = max(12, (CANVAS_W - emb_w) // 2)
+    emb_y = max(16, 98 + (260 - emb_h) // 2)
+    canvas.alpha_composite(emb_shadow, (emb_x - 10, emb_y - 10))
+    canvas.alpha_composite(emblem, (emb_x, emb_y))
+
+    out = io.BytesIO()
+    canvas.convert("RGB").save(out, format="PNG")
+    return out.getvalue()
+
+
+def render_guest_display_square(
+    photo_bytes: bytes, *, theme_id: str = "mean-girls", already_styled: bool = False
+) -> bytes:
     """Render a dedicated 1:1 LED display preview keeping guests fully visible above the bottom bar."""
     theme_id = theme_id.replace("_", "-").lower()
     photo = ImageOps.exif_transpose(Image.open(io.BytesIO(photo_bytes))).convert("RGB")
@@ -338,6 +402,19 @@ def render_guest_display_square(photo_bytes: bytes, *, theme_id: str = "mean-gir
     # Photobooth result screen draws the bottom CTA bar at y=99..128 on the 128x128 LED wall.
     # Fit the rescued full-width guest portrait cleanly into the upper 768x594 (128x99) safe area.
     safe_w, safe_h = 768, 594
+    if already_styled:
+        # Contain the full AI portrait inside the upper safe area so heads & Spiral Hill never crop on LED
+        contained = ImageOps.contain(photo, (safe_w, safe_h), method=Image.Resampling.LANCZOS)
+        bg_col = (8, 6, 12) if theme_id == "nightmare" else (8, 8, 10)
+        canvas = Image.new("RGB", (768, 768), bg_col)
+        canvas.paste(contained, ((safe_w - contained.width) // 2, (safe_h - contained.height) // 2))
+        if theme_id == "nightmare":
+            draw = ImageDraw.Draw(canvas)
+            draw.rectangle((0, safe_h - 4, safe_w, safe_h), fill=(232, 184, 76))
+        out = io.BytesIO()
+        canvas.save(out, format="PNG")
+        return out.getvalue()
+
     cropped = _group_safe_vertical_crop(np.asarray(photo, dtype=np.uint8), safe_w / safe_h)
     if theme_id == "mean-girls":
         graded = _grade_y2k_rose_duotone(cropped)
@@ -348,6 +425,9 @@ def render_guest_display_square(photo_bytes: bytes, *, theme_id: str = "mean-gir
     elif theme_id == "saint-p":
         graded = _grade_diner_warm_flash(cropped)
         bg_col = (8, 2, 6)
+    elif theme_id == "nightmare":
+        graded = _grade_diner_warm_flash(cropped)
+        bg_col = (8, 6, 12)
     else:
         graded = _grade_paparazzi_bw(cropped)
         bg_col = (8, 8, 10)
@@ -360,12 +440,17 @@ def render_guest_display_square(photo_bytes: bytes, *, theme_id: str = "mean-gir
     elif theme_id == "saint-p":
         draw = ImageDraw.Draw(canvas)
         draw.rectangle((0, safe_h - 4, safe_w, safe_h), fill=(255, 31, 143))
+    elif theme_id == "nightmare":
+        draw = ImageDraw.Draw(canvas)
+        draw.rectangle((0, safe_h - 4, safe_w, safe_h), fill=(232, 184, 76))
     out = io.BytesIO()
     canvas.save(out, format="PNG")
     return out.getvalue()
 
 
-def render_guest_portrait(photo_bytes: bytes, *, theme_id: str = "twilight") -> bytes:
+def render_guest_portrait(
+    photo_bytes: bytes, *, theme_id: str = "twilight", already_styled: bool = False
+) -> bytes:
     """Render an editorial offline portrait with low-light rescue and full-width group safety."""
     theme_id = theme_id.replace("_", "-").lower()
     photo = ImageOps.exif_transpose(Image.open(io.BytesIO(photo_bytes))).convert("RGB")
@@ -379,6 +464,8 @@ def render_guest_portrait(photo_bytes: bytes, *, theme_id: str = "twilight") -> 
         return _render_mcdonalds_card(photo)
     if theme_id == "saint-p" and SAINT_P_TEMPLATE.is_file():
         return _render_saint_p_card(photo)
+    if theme_id == "nightmare" and NIGHTMARE_TEMPLATE.is_file():
+        return _render_nightmare_card(photo, already_styled=already_styled)
 
     # Legacy compact mount fallback for older themes (twilight, etc.)
     photo = photo.point([round(255 * (x / 255) ** 0.45) for x in range(256)] * 3)

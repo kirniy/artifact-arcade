@@ -16,6 +16,7 @@ AUTO_ACTIVATE_WORLD_CUP_FINAL="${ARTIFACT_AUTO_ACTIVATE_WORLD_CUP_FINAL:-1}"
 AUTO_ACTIVATE_MEAN_GIRLS="${ARTIFACT_AUTO_ACTIVATE_MEAN_GIRLS:-1}"
 AUTO_ACTIVATE_MCDONALDS="${ARTIFACT_AUTO_ACTIVATE_MCDONALDS:-1}"
 AUTO_ACTIVATE_SAINT_P="${ARTIFACT_AUTO_ACTIVATE_SAINT_P:-1}"
+AUTO_ACTIVATE_NIGHTMARE="${ARTIFACT_AUTO_ACTIVATE_NIGHTMARE:-1}"
 RECOVERY_TUNNEL_ENABLED="${ARTIFACT_RECOVERY_TUNNEL_ENABLED:-1}"
 RECOVERY_TUNNEL_HOST="${ARTIFACT_RECOVERY_TUNNEL_HOST:-root@82.38.148.239}"
 RECOVERY_TUNNEL_PORT="${ARTIFACT_RECOVERY_TUNNEL_PORT:-22091}"
@@ -422,7 +423,95 @@ PY
     return 1
 }
 
+env_has_nightmare() {
+    [ -f "$REPO_DIR/.env" ] &&
+        grep -Eq '^PHOTOBOOTH_THEME=nightmare$' "$REPO_DIR/.env" &&
+        grep -Eq '^PHOTOBOOTH_MENU_MODES=nightmare$' "$REPO_DIR/.env" &&
+        grep -Eq '^ARTIFACT_CLUB_THEME_SCHEDULE=nightmare-2026$' "$REPO_DIR/.env"
+}
+
+nightmare_event_window_active() {
+    # КОШМАР ПЕРЕД РОЖДЕСТВОМ weekend from Friday 07:00 until Sunday 07:00 Moscow time.
+    local moscow_stamp
+    moscow_stamp="$(TZ=Europe/Moscow date '+%Y%m%d%H%M')"
+    [ "$moscow_stamp" -ge 202612180700 ] && [ "$moscow_stamp" -lt 202612200700 ]
+}
+
+nightmare_post_cutoff_pending() {
+    # Any time after Sunday 07:00 MSK while nightmare-2026 is still pinned in .env,
+    # transition cleanly to ВСЕ СВОИ and restore ticketscloud schedule.
+    local moscow_stamp
+    moscow_stamp="$(TZ=Europe/Moscow date '+%Y%m%d%H%M')"
+    [ "$moscow_stamp" -ge 202612200700 ] &&
+        [ -f "$REPO_DIR/.env" ] &&
+        grep -Eq '^ARTIFACT_CLUB_THEME_SCHEDULE=nightmare-2026$' "$REPO_DIR/.env"
+}
+
+ensure_nightmare_activation() {
+    if [ "$AUTO_ACTIVATE_NIGHTMARE" != "1" ]; then
+        return 1
+    fi
+    if [ -f "$REPO_DIR/.env" ] && grep -Eq '^ARTIFACT_WEEKLY_THEME_SCHEDULE_ENABLED=(0|false)$' "$REPO_DIR/.env"; then
+        return 1
+    fi
+
+    if nightmare_event_window_active; then
+        if env_has_nightmare; then
+            return 1
+        fi
+        if [ ! -x "$REPO_DIR/scripts/activate-nightmare-photobooth.sh" ]; then
+            log "NIGHTMARE activation script is not present yet."
+            return 1
+        fi
+
+        log "Activating NIGHTMARE (Кошмар перед Рождеством) photobooth theme until Sunday 07:00 MSK..."
+        if ARTIFACT_REMOTE_DIR="$REPO_DIR" "$REPO_DIR/scripts/activate-nightmare-photobooth.sh"; then
+            return 0
+        fi
+        log "NIGHTMARE activation failed; deferring restart."
+        return 1
+    fi
+
+    if nightmare_post_cutoff_pending; then
+        if [ ! -x "$REPO_DIR/scripts/activate-vse-svoi-photobooth.sh" ]; then
+            log "ВСЕ СВОИ activation script is not present yet."
+            return 1
+        fi
+        log "Sunday 07:00 MSK passed; switching from NIGHTMARE to ВСЕ СВОИ..."
+        if ARTIFACT_REMOTE_DIR="$REPO_DIR" "$REPO_DIR/scripts/activate-vse-svoi-photobooth.sh"; then
+            if python3 - "$REPO_DIR/.env" <<'PY'
+import os, sys, tempfile
+from pathlib import Path
+env = Path(sys.argv[1])
+lines = [l for l in env.read_text().splitlines() if l.partition('=')[0].strip() != 'ARTIFACT_CLUB_THEME_SCHEDULE']
+lines.append('ARTIFACT_CLUB_THEME_SCHEDULE=ticketscloud')
+fd, tmp = tempfile.mkstemp(prefix='.env-nightmare-clear-', dir=env.parent)
+try:
+    os.fchmod(fd, env.stat().st_mode & 0o777)
+    with os.fdopen(fd, 'w') as f:
+        f.write('\n'.join(lines) + '\n'); f.flush(); os.fsync(f.fileno())
+    os.replace(tmp, env)
+finally:
+    if os.path.exists(tmp):
+        os.unlink(tmp)
+PY
+            then
+                return 0
+            fi
+            log "Failed to reset ARTIFACT_CLUB_THEME_SCHEDULE after NIGHTMARE cutoff; will retry."
+            return 1
+        fi
+        log "ВСЕ СВОИ post-cutoff activation failed; deferring restart."
+        return 1
+    fi
+
+    return 1
+}
+
 ensure_event_activation() {
+    if ensure_nightmare_activation; then
+        return 0
+    fi
     if ensure_saint_p_activation; then
         return 0
     fi
@@ -440,7 +529,7 @@ ensure_event_activation() {
     if grep -q '^THEME_CHANGED=1$' <<<"$weekly_output"; then
         return 0
     fi
-    if grep -Eq '^THEME_SCHEDULE=runtime-(ticketscloud|saint-p-2026|mcdonalds-2026|mean-girls-2026)$' <<<"$weekly_output"; then
+    if grep -Eq '^THEME_SCHEDULE=runtime-(ticketscloud|nightmare-2026|saint-p-2026|mcdonalds-2026|mean-girls-2026)$' <<<"$weekly_output"; then
         return 1
     fi
     if grep -q '^THEME_SCHEDULE=disabled$' <<<"$weekly_output"; then

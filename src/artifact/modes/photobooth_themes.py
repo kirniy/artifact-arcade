@@ -880,6 +880,24 @@ SAINT_P_THEME = PhotoboothTheme(
     idle_video_filename="saint-p-fans.mp4", idle_video_required=True,
 )
 
+NIGHTMARE_THEME = PhotoboothTheme(
+    id="nightmare", event_name="КОШМАР", event_date="",
+    logo_filename="nightmare-emblem.png",
+    theme_chrome=(232, 184, 76), theme_red=(214, 38, 42),
+    theme_black=(8, 6, 12),
+    ticker_idle="КОШМАР", lcd_prefix="NIGHTM",
+    description="КОШМАР ПЕРЕД РОЖДЕСТВОМ", menu_display_name="КОШМАР\nРОЖДЕСТВА",
+    menu_description="TIM BURTON AI", menu_color=(232, 184, 76),
+    ticker_color=(232, 184, 76), ticker_compact_static=True,
+    ticker_idle_cycle=("КОШМАР", "VNVNC", "ФОТО"),
+    party_date_rollover_hour=7, footer_date_mode="weekday_ru",
+    ai_style_key="nightmare",
+    reference_image_filenames=("nightmare-emblem.png",),
+    required_reference_sha256="1679416a9f8b79f10c14627c6714251c47df1fc9a87397fb4a21fee2ba3d4003",
+    reference_sha256_by_filename={"nightmare-emblem.png": "1679416a9f8b79f10c14627c6714251c47df1fc9a87397fb4a21fee2ba3d4003"},
+    idle_video_filename="nightmare-fans.mp4", idle_video_required=True,
+)
+
 TWILIGHT_THEME = PhotoboothTheme(
     id="twilight", event_name="TWILIGHT", event_date="",
     logo_filename="twilight-emblem.png",
@@ -1000,6 +1018,7 @@ THEMES = {
     "mean-girls": MEAN_GIRLS_THEME,
     "mcdonalds": MCDONALDS_THEME,
     "saint-p": SAINT_P_THEME,
+    "nightmare": NIGHTMARE_THEME,
     "twilight": TWILIGHT_THEME,
     "bannaya": BANNAYA_THEME,
     "black-friday": BLACK_FRIDAY_THEME,

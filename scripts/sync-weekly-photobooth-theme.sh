@@ -51,6 +51,11 @@ if [ "${ARTIFACT_CLUB_THEME_SCHEDULE:-$(read_env_value ARTIFACT_CLUB_THEME_SCHED
     echo "THEME_SCHEDULE=runtime-ticketscloud"
     exit 0
 fi
+if [ "${ARTIFACT_CLUB_THEME_SCHEDULE:-$(read_env_value ARTIFACT_CLUB_THEME_SCHEDULE)}" = "nightmare-2026" ]; then
+    echo "THEME_CHANGED=0"
+    echo "THEME_SCHEDULE=runtime-nightmare-2026"
+    exit 0
+fi
 if [ "${ARTIFACT_CLUB_THEME_SCHEDULE:-$(read_env_value ARTIFACT_CLUB_THEME_SCHEDULE)}" = "saint-p-2026" ]; then
     echo "THEME_CHANGED=0"
     echo "THEME_SCHEDULE=runtime-saint-p-2026"

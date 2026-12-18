@@ -152,6 +152,8 @@ class CaricatureStyle(Enum):
     PHOTOBOOTH_MCDONALDS_SQUARE = "photobooth_mcdonalds_square"
     PHOTOBOOTH_SAINT_P = "photobooth_saint_p"
     PHOTOBOOTH_SAINT_P_SQUARE = "photobooth_saint_p_square"
+    PHOTOBOOTH_NIGHTMARE = "photobooth_nightmare"
+    PHOTOBOOTH_NIGHTMARE_SQUARE = "photobooth_nightmare_square"
     PHOTOBOOTH_TWILIGHT = "photobooth_twilight"
     PHOTOBOOTH_TWILIGHT_SQUARE = "photobooth_twilight_square"
     PHOTOBOOTH_NIGHT_RIDERS = "photobooth_night_riders"
@@ -3837,6 +3839,22 @@ class CaricatureService:
                 image_data = await generate_saint_p(
                     self._client, reference_photo, extra_reference_images,
                     square=style == CaricatureStyle.PHOTOBOOTH_SAINT_P_SQUARE,
+                    variation_index=prompt_variation_index,
+                )
+                if not image_data:
+                    return None
+                import io
+                from PIL import Image
+                img = Image.open(io.BytesIO(image_data)).convert("RGB")
+                output = io.BytesIO()
+                img.save(output, format="PNG")
+                return Caricature(output.getvalue(), style, img.width, img.height, "png")
+
+            if style in {CaricatureStyle.PHOTOBOOTH_NIGHTMARE, CaricatureStyle.PHOTOBOOTH_NIGHTMARE_SQUARE}:
+                from artifact.ai.nightmare import generate_nightmare
+                image_data = await generate_nightmare(
+                    self._client, reference_photo, extra_reference_images,
+                    square=style == CaricatureStyle.PHOTOBOOTH_NIGHTMARE_SQUARE,
                     variation_index=prompt_variation_index,
                 )
                 if not image_data:
