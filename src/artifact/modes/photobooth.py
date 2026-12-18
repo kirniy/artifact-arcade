@@ -683,7 +683,10 @@ class PhotoboothMode(BaseMode):
                 theme_id=self._theme.ai_style_key,
             )
             date, clock = get_moscow_party_stamp(self._theme)
-            label = self._stamp_white_theme_footer(label, date, clock)
+            if self._theme.id == "nightmare":
+                label = self._stamp_nightmare_footer(label, date, clock)
+            else:
+                label = self._stamp_white_theme_footer(label, date, clock)
             return display, label
         except Exception:
             logger.exception("Local guest portrait failed; retaining original camera image")
@@ -1320,7 +1323,7 @@ class PhotoboothMode(BaseMode):
                         already_styled=True,
                     )
                     footer_date_str, moscow_time = get_moscow_party_stamp(self._theme)
-                    label_bytes = self._stamp_white_theme_footer(
+                    label_bytes = self._stamp_nightmare_footer(
                         label_bytes, footer_date_str, moscow_time
                     )
                     display_bytes = await asyncio.to_thread(
@@ -1344,7 +1347,7 @@ class PhotoboothMode(BaseMode):
                     label_bytes = self._stamp_white_theme_footer(label_bytes, footer_date_str, moscow_time)
                 elif ai_style_key in {"office_core", "summer_camp", "tropical_thai", "project_x", "bannaya", "night_riders", "twilight", "mean_girls", "mcdonalds", "saint_p", "step_up"}:
                     footer_date_str, moscow_time = get_moscow_party_stamp(self._theme)
-                    label_bytes = self._stamp_white_theme_footer(
+                    label_bytes = self._stamp_nightmare_footer(
                         label_bytes, footer_date_str, moscow_time
                     )
                 elif ai_style_key == "alye_parusa":
@@ -1746,6 +1749,131 @@ class PhotoboothMode(BaseMode):
         except Exception as e:
             logger.warning(f"Failed to stamp white-theme footer: {e}")
             return image_bytes
+
+    def _stamp_nightmare_footer(
+        self, image_bytes: bytes, footer_date: str, moscow_time: str
+    ) -> bytes:
+        """Render an integrated Tim Burton gothic wrought-iron & parchment footer."""
+        try:
+            from PIL import Image, ImageDraw, ImageFont
+
+            img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+            w, h = img.size
+            y0 = int(h * 0.862)
+            draw = ImageDraw.Draw(img)
+
+            parchment = (239, 232, 213)
+            parchment_inner = (246, 241, 227)
+            ink = (22, 22, 28)
+            iron_mid = (62, 60, 68)
+            crimson = (158, 25, 36)
+            gold = (196, 148, 52)
+            slate = (46, 50, 62)
+
+            # Seamless parchment continuation (zero harsh white cutoff box)
+            draw.rectangle((0, y0, w, h), fill=parchment)
+
+            # Outer wrought-iron gothic cartouche aligned with frame rails
+            ox0 = max(18, int(w * 0.031))
+            ox1 = w - ox0
+            oy0 = y0 + max(8, int(h * 0.006))
+            oy1 = h - max(16, int(h * 0.013))
+
+            draw.rectangle((ox0, oy0, ox1, oy1), fill=parchment_inner, outline=ink, width=3)
+            draw.rectangle((ox0 + 7, oy0 + 7, ox1 - 7, oy1 - 7), outline=iron_mid, width=1)
+
+            # Corner gothic diamond studs
+            r_c = 5
+            for cx, cy in (
+                (ox0 + 7, oy0 + 7),
+                (ox1 - 7, oy0 + 7),
+                (ox0 + 7, oy1 - 7),
+                (ox1 - 7, oy1 - 7),
+            ):
+                draw.polygon(
+                    [(cx, cy - r_c), (cx + r_c, cy), (cx, cy + r_c), (cx - r_c, cy)],
+                    fill=crimson,
+                    outline=ink,
+                )
+
+            # Top centerpiece gothic diamond crest on the cartouche top border
+            mid_x = w // 2
+            draw.polygon(
+                [(mid_x, oy0 - 8), (mid_x + 14, oy0), (mid_x, oy0 + 8), (mid_x - 14, oy0)],
+                fill=gold,
+                outline=ink,
+            )
+            draw.polygon(
+                [(mid_x, oy0 - 4), (mid_x + 6, oy0), (mid_x, oy0 + 4), (mid_x - 6, oy0)],
+                fill=crimson,
+            )
+
+            # Load bundled Victorian/gothic editorial serif fonts (with safe fallback)
+            font_root = Path(__file__).resolve().parents[3] / "assets/fonts/nightmare"
+
+            def _load_serif(name: str, size: int, weight: int = 700):
+                p = font_root / name
+                if p.is_file():
+                    f = ImageFont.truetype(str(p), size)
+                    try:
+                        f.set_variation_by_axes([weight])
+                    except Exception:
+                        pass
+                    return f
+                for fb in (
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+                    "/System/Library/Fonts/Supplemental/Georgia Bold.ttf",
+                ):
+                    if os.path.exists(fb):
+                        return ImageFont.truetype(fb, size)
+                return ImageFont.load_default()
+
+            main_font = _load_serif("PlayfairDisplay.ttf", max(30, int(w * 0.052)), weight=800)
+            sub_font = _load_serif("EBGaramond.ttf", max(22, int(w * 0.034)), weight=700)
+
+            pad_x = ox0 + max(24, int(w * 0.034))
+            inner_h = oy1 - oy0
+            mid_rule_y = oy0 + int(inner_h * 0.56)
+
+            # Fine interior Victorian divider with centered small diamond
+            draw.line((pad_x, mid_rule_y, w - pad_x, mid_rule_y), fill=iron_mid, width=1)
+            draw.polygon(
+                [
+                    (mid_x, mid_rule_y - 4),
+                    (mid_x + 6, mid_rule_y),
+                    (mid_x, mid_rule_y + 4),
+                    (mid_x - 6, mid_rule_y),
+                ],
+                fill=crimson,
+            )
+
+            def _draw_centered_y(x: int, y_center: int, text: str, font, fill):
+                b = draw.textbbox((0, 0), text, font=font)
+                th = b[3] - b[1]
+                draw.text((x - b[0], y_center - th // 2 - b[1]), text, font=font, fill=fill)
+
+            row1_yc = oy0 + int((mid_rule_y - oy0) * 0.52)
+            row2_yc = mid_rule_y + int((oy1 - mid_rule_y) * 0.48)
+
+            brand = "VNVNC.RU"
+            time_text = moscow_time
+            weekday = footer_date.upper()
+            venue = "КОНЮШЕННАЯ 2В"
+
+            _draw_centered_y(pad_x, row1_yc, brand, main_font, crimson)
+            tbox = draw.textbbox((0, 0), time_text, font=main_font)
+            _draw_centered_y(w - pad_x - (tbox[2] - tbox[0]), row1_yc, time_text, main_font, ink)
+
+            _draw_centered_y(pad_x, row2_yc, weekday, sub_font, slate)
+            vbox = draw.textbbox((0, 0), venue, font=sub_font)
+            _draw_centered_y(w - pad_x - (vbox[2] - vbox[0]), row2_yc, venue, sub_font, slate)
+
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")
+            return buf.getvalue()
+        except Exception as e:
+            logger.warning(f"Failed to stamp nightmare gothic footer: {e}")
+            return self._stamp_white_theme_footer(image_bytes, footer_date, moscow_time)
 
     def _stamp_alye_parusa_footer(
         self, image_bytes: bytes, footer_date: str, moscow_time: str
